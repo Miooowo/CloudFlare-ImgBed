@@ -16,7 +16,7 @@ const config = githubSyncConfig({});
 
 assert.equal(config.repo, 'Miooowo/miowo_photobed');
 assert.equal(config.branch, 'main');
-assert.equal(config.path, 'probably_stolen');
+assert.equal(config.path, '');
 assert.equal(config.customUrl, 'https://cdn.jsdelivr.net/gh/Miooowo/miowo_photobed@main');
 
 assert.equal(
@@ -24,8 +24,10 @@ assert.equal(
     'probably_stolen/original/.22_SR弹药.png'
 );
 assert.equal(isSyncedImage('probably_stolen/large/a.webp', config.path), true);
-assert.equal(isSyncedImage('readme/logo.png', config.path), false);
+assert.equal(isSyncedImage('canon/photo.png', config.path), true);
+assert.equal(isSyncedImage('新文件夹/图片.jpg', config.path), true);
 assert.equal(isSyncedImage('probably_stolen/note.txt', config.path), false);
+assert.equal(isSyncedImage('outside/photo.png', 'probably_stolen'), false);
 
 const commit = 'a'.repeat(40);
 assert.equal(
@@ -35,6 +37,7 @@ assert.equal(
 
 const changes = changesFromCompare([
     { status: 'added', filename: 'probably_stolen/large/new.webp', sha: 'blob1' },
+    { status: 'added', filename: '新文件夹/图片.jpg', sha: 'blob4' },
     { status: 'modified', filename: 'README.md', sha: 'blob2' },
     { status: 'removed', filename: 'probably_stolen/original/old.png' },
     {
@@ -46,6 +49,7 @@ const changes = changesFromCompare([
 ], config);
 assert.deepEqual(changes.map(change => change.action + ':' + change.repoPath), [
     'upsert:probably_stolen/large/new.webp',
+    'upsert:新文件夹/图片.jpg',
     'remove:probably_stolen/original/old.png',
     'remove:probably_stolen/original/prev.png',
     'upsert:probably_stolen/original/next.png',

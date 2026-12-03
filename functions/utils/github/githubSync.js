@@ -15,7 +15,7 @@ const UNSAFE_SEGMENT = /[\\:\*\?"'<>\| \(\)\[\]\{\}#%\^`~;@&=\+\$,]/g;
 export function githubSyncConfig(env = {}) {
     const repo = String(env.GITHUB_SYNC_REPO || 'Miooowo/miowo_photobed').trim();
     const branch = String(env.GITHUB_SYNC_BRANCH || 'main').trim();
-    const path = String(env.GITHUB_SYNC_PATH || 'probably_stolen').replace(/^\/+|\/+$/g, '');
+    const path = String(env.GITHUB_SYNC_PATH == null ? '' : env.GITHUB_SYNC_PATH).replace(/^\/+|\/+$/g, '');
     const customUrl = String(env.GITHUB_SYNC_CUSTOM_URL || `https://cdn.jsdelivr.net/gh/${repo}@${branch}`).replace(/\/+$/, '');
     return {
         repo,
@@ -42,9 +42,11 @@ export function fileIdForRepoPath(repoPath) {
 }
 
 export function isSyncedImage(repoPath, basePath) {
-    const path = String(repoPath || '');
+    const path = String(repoPath || '').replace(/^\/+/, '');
+    if (!path || path.endsWith('/')) return false;
     const base = String(basePath || '').replace(/^\/+|\/+$/g, '');
-    if (!base || (path !== base && !path.startsWith(`${base}/`))) return false;
+    // 空路径表示整个仓库。图片在任意文件夹里都会同步。
+    if (base && path !== base && !path.startsWith(`${base}/`)) return false;
     const name = path.split('/').pop() || '';
     const extension = name.includes('.') ? name.split('.').pop().toLowerCase() : '';
     return Object.prototype.hasOwnProperty.call(IMAGE_TYPES, extension);
