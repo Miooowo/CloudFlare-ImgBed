@@ -107,7 +107,10 @@ function makeToggle(text, title, pressed, onClick) {
 function placeControls() {
     const bar = document.getElementById('browse-view-controls');
     const headerRight = document.querySelector('.public-browse .header-right');
+    const gallery = document.querySelector('.public-browse .gallery-container');
     if (!bar || !headerRight) return;
+    bar.style.width = 'fit-content';
+    bar.style.justifyContent = '';
     const right = headerRight.getBoundingClientRect();
     const crumb = document.querySelector('.public-browse .breadcrumb')?.getBoundingClientRect();
     const width = bar.offsetWidth || 132;
@@ -115,10 +118,14 @@ function placeControls() {
     const overlapsCrumb = crumb && left < crumb.right + window.scrollX + 8;
     if (left < 8 || overlapsCrumb) {
         bar.style.top = `${right.bottom + window.scrollY + 8}px`;
-        bar.style.left = 'auto';
+        bar.style.left = '12px';
         bar.style.right = '12px';
+        bar.style.width = 'auto';
+        bar.style.justifyContent = 'flex-end';
+        if (gallery) gallery.style.paddingTop = `${(bar.offsetHeight || 32) + 12}px`;
         return;
     }
+    if (gallery) gallery.style.paddingTop = '';
     const top = right.top + window.scrollY + Math.max(0, (right.height - bar.offsetHeight) / 2);
     bar.style.top = `${top}px`;
     bar.style.left = `${left}px`;
