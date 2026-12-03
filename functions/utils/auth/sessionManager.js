@@ -46,25 +46,34 @@ export async function createSession(env, authType, username = '') {
 
     const sessionKey = `${SESSION_PREFIX}${token}`;
     const sessionValue = JSON.stringify(sessionData);
+    let cookieToken = token;
     try {
         await db.put(sessionKey, sessionValue, {
             expirationTtl: maxAge,
         });
     } catch (error) {
-        // KV 会拒绝不合法的 expirationTtl。会话是否过期以 expiresAt 为准，没有 TTL 也能登录。
-        console.error('Session write with expirationTtl failed, retrying without TTL:', error);
-        try {
-            await db.put(sessionKey, sessionValue);
-        } catch (retryError) {
-            console.error('Session write failed:', retryError);
-            const detail = retryError && retryError.message ? retryError.message : String(retryError);
-            throw new Error(`Failed to create session: ${detail}`);
+        if (isKvWriteLimit(error)) {
+            // 当日 KV 写入额度用尽时不再写库，改为签名 Cookie。过期时间仍在签名里。
+            cookieToken = await signSession(securityConfig, sessionData);
+        } else {
+            // KV 会拒绝不合法的 expirationTtl。会话是否过期以 expiresAt 为准，没有 TTL 也能登录。
+            console.error('Session write with expirationTtl failed, retrying without TTL:', error);
+            try {
+                await db.put(sessionKey, sessionValue);
+            } catch (retryError) {
+                if (!isKvWriteLimit(retryError)) {
+                    console.error('Session write failed:', retryError);
+                    const detail = retryError && retryError.message ? retryError.message : String(retryError);
+                    throw new Error(`Failed to create session: ${detail}`);
+                }
+                cookieToken = await signSession(securityConfig, sessionData);
+            }
         }
     }
 
     const cookieName = COOKIE_NAMES[authType] || 'session';
-    const cookie = buildSessionCookie(cookieName, token, maxAge, secure);
-    return { token, cookie };
+    const cookie = buildSessionCookie(cookieName, cookieToken, maxAge, secure);
+    return { token: cookieToken, cookie };
 }
 
 /**
@@ -79,6 +88,10 @@ export async function validateSession(env, request, authType) {
     const token = getCookieValue(request, cookieName);
     if (!token) {
         return { valid: false };
+    }
+
+    if (token.startsWith('s1.')) {
+        return verifySignedSession(env, token, authType);
     }
 
     const db = getDatabase(env);
@@ -138,18 +151,14 @@ export async function destroySession(env, request, authType) {
         // 销毁指定类型的会话
         const cookieName = COOKIE_NAMES[authType] || 'session';
         const token = getCookieValue(request, cookieName);
-        if (token) {
-            await db.delete(`${SESSION_PREFIX}${token}`);
-        }
+        await deleteStoredSession(db, token);
         return buildSessionCookie(cookieName, '', 0, secure);
     } else {
         // 销毁所有类型的会话
         const cookies = [];
         for (const [type, cookieName] of Object.entries(COOKIE_NAMES)) {
             const token = getCookieValue(request, cookieName);
-            if (token) {
-                await db.delete(`${SESSION_PREFIX}${token}`);
-            }
+            await deleteStoredSession(db, token);
             cookies.push(buildSessionCookie(cookieName, '', 0, secure));
         }
         return cookies;
@@ -199,6 +208,96 @@ export async function destroySessionsByAuthType(env, authType) {
     }
 
     return destroyed;
+}
+
+function isKvWriteLimit(error) {
+    const message = String(error && error.message ? error.message : error);
+    return message.includes('limit exceeded');
+}
+
+function sessionKeyMaterial(securityConfig) {
+    const adminPassword = securityConfig && securityConfig.auth && securityConfig.auth.admin
+        ? securityConfig.auth.admin.adminPassword
+        : '';
+    const authCode = securityConfig && securityConfig.auth && securityConfig.auth.user
+        ? securityConfig.auth.user.authCode
+        : '';
+    if (typeof adminPassword === 'string' && adminPassword) return adminPassword;
+    if (typeof authCode === 'string' && authCode) return authCode;
+    return '';
+}
+
+async function importHmacKey(material) {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(material));
+    return crypto.subtle.importKey('raw', digest, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+}
+
+function bytesToBase64Url(bytes) {
+    let binary = '';
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function base64UrlToBytes(value) {
+    const padded = value.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((value.length + 3) % 4);
+    const binary = atob(padded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+}
+
+async function signSession(securityConfig, sessionData) {
+    const material = sessionKeyMaterial(securityConfig);
+    if (!material) {
+        throw new Error('Failed to create session: KV put() limit exceeded for the day.');
+    }
+    const payload = bytesToBase64Url(new TextEncoder().encode(JSON.stringify({
+        authType: sessionData.authType,
+        username: sessionData.username,
+        createdAt: sessionData.createdAt,
+        expiresAt: sessionData.expiresAt,
+    })));
+    const key = await importHmacKey(material);
+    const signature = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload)));
+    return `s1.${payload}.${bytesToBase64Url(signature)}`;
+}
+
+async function verifySignedSession(env, token, authType) {
+    const parts = token.split('.');
+    if (parts.length !== 3 || parts[0] !== 's1') {
+        return { valid: false };
+    }
+
+    const securityConfig = await fetchSecurityConfig(env);
+    const material = sessionKeyMaterial(securityConfig);
+    if (!material) {
+        return { valid: false };
+    }
+
+    try {
+        const key = await importHmacKey(material);
+        const signature = base64UrlToBytes(parts[2]);
+        const validSignature = await crypto.subtle.verify('HMAC', key, signature, new TextEncoder().encode(parts[1]));
+        if (!validSignature) {
+            return { valid: false };
+        }
+        const session = JSON.parse(new TextDecoder().decode(base64UrlToBytes(parts[1])));
+        if (session.authType !== authType || Date.now() > session.expiresAt) {
+            return { valid: false };
+        }
+        return { valid: true, session };
+    } catch {
+        return { valid: false };
+    }
+}
+
+async function deleteStoredSession(db, token) {
+    if (!token || token.startsWith('s1.')) return;
+    try {
+        await db.delete(`${SESSION_PREFIX}${token}`);
+    } catch (error) {
+        console.error('Failed to delete stored session:', error);
+    }
 }
 
 /**

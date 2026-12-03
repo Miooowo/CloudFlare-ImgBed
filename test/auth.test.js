@@ -174,6 +174,24 @@ describe('authentication and permission boundaries', () => {
         assert.match(cookie, new RegExp(`admin_session=${token}`));
     });
 
+    it('issues a signed cookie when the daily KV write limit is exhausted', async () => {
+        db.put = async () => {
+            throw new Error('KV put() limit exceeded for the day.');
+        };
+        const { token, cookie } = await sessions.createSession({}, 'admin', 'clockcycas');
+        assert.match(token, /^s1\./);
+        assert.ok(cookie.includes(`admin_session=${token}`));
+        const requestWithCookie = request('/', { Cookie: cookie.split('; ')[0] });
+        const result = await sessions.validateSession({}, requestWithCookie, 'admin');
+        assert.equal(result.valid, true);
+        assert.equal(result.session.username, 'clockcycas');
+        assert.equal((await sessions.validateSession({}, requestWithCookie, 'user')).valid, false);
+
+        const tampered = token.replace('s1.', 's1.A');
+        const tamperedRequest = request('/', { Cookie: `admin_session=${tampered}` });
+        assert.equal((await sessions.validateSession({}, tamperedRequest, 'admin')).valid, false);
+    });
+
     it('creates independent HttpOnly sessions with configured TTL and Secure cookies', async () => {
         for (const [authType, days] of [['admin', 7], ['user', 2]]) {
             const { token, cookie } = await sessions.createSession({}, authType);
