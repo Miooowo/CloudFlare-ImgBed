@@ -44,9 +44,23 @@ export async function createSession(env, authType, username = '') {
         expiresAt: Date.now() + maxAge * 1000,
     };
 
-    await db.put(`${SESSION_PREFIX}${token}`, JSON.stringify(sessionData), {
-        expirationTtl: maxAge,
-    });
+    const sessionKey = `${SESSION_PREFIX}${token}`;
+    const sessionValue = JSON.stringify(sessionData);
+    try {
+        await db.put(sessionKey, sessionValue, {
+            expirationTtl: maxAge,
+        });
+    } catch (error) {
+        // KV 会拒绝不合法的 expirationTtl。会话是否过期以 expiresAt 为准，没有 TTL 也能登录。
+        console.error('Session write with expirationTtl failed, retrying without TTL:', error);
+        try {
+            await db.put(sessionKey, sessionValue);
+        } catch (retryError) {
+            console.error('Session write failed:', retryError);
+            const detail = retryError && retryError.message ? retryError.message : String(retryError);
+            throw new Error(`Failed to create session: ${detail}`);
+        }
+    }
 
     const cookieName = COOKIE_NAMES[authType] || 'session';
     const cookie = buildSessionCookie(cookieName, token, maxAge, secure);

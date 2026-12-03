@@ -31,12 +31,20 @@ export async function onRequestPost(context) {
     }
 
     // 创建会话并通过 HttpOnly Cookie 返回
-    const { cookie } = await createSession(env, 'user');
-
-    return new Response('Login success', {
-        status: 200,
-        headers: {
-            'Set-Cookie': cookie,
-        },
-    });
+    try {
+        const { cookie } = await createSession(env, 'user');
+        return new Response('Login success', {
+            status: 200,
+            headers: {
+                'Set-Cookie': cookie,
+            },
+        });
+    } catch (error) {
+        console.error('User login failed while creating the session:', error);
+        const message = error && error.message ? error.message : 'Failed to create session';
+        return new Response(message, {
+            status: 500,
+            headers: { 'Content-Type': 'text/plain; charset=UTF-8' },
+        });
+    }
 }

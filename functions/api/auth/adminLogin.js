@@ -28,14 +28,7 @@ export async function onRequestPost(context) {
 
     // 管理员未配置，无需认证，直接创建会话
     if (!adminConfigured) {
-        const { cookie } = await createSession(env, 'admin');
-        return new Response(JSON.stringify({ success: true }), {
-            status: 200,
-            headers: {
-                'Content-Type': 'application/json',
-                'Set-Cookie': cookie,
-            },
-        });
+        return await adminSessionResponse(env);
     }
 
     // 如果设置了用户名，则验证用户名
@@ -61,13 +54,25 @@ export async function onRequestPost(context) {
     }
 
     // 创建会话并通过 HttpOnly Cookie 返回
-    const { cookie } = await createSession(env, 'admin');
+    return await adminSessionResponse(env);
+}
 
-    return new Response(JSON.stringify({ success: true }), {
-        status: 200,
-        headers: {
-            'Content-Type': 'application/json',
-            'Set-Cookie': cookie,
-        },
-    });
+async function adminSessionResponse(env) {
+    try {
+        const { cookie } = await createSession(env, 'admin');
+        return new Response(JSON.stringify({ success: true }), {
+            status: 200,
+            headers: {
+                'Content-Type': 'application/json',
+                'Set-Cookie': cookie,
+            },
+        });
+    } catch (error) {
+        console.error('Admin login failed while creating the session:', error);
+        const message = error && error.message ? error.message : 'Failed to create session';
+        return new Response(JSON.stringify({ error: message }), {
+            status: 500,
+            headers: { 'Content-Type': 'application/json' },
+        });
+    }
 }

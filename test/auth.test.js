@@ -158,6 +158,22 @@ describe('authentication and permission boundaries', () => {
         assert.equal(await db.get('manage@session@expired'), null);
     });
 
+    it('stores the session when KV rejects expirationTtl', async () => {
+        const originalPut = db.put.bind(db);
+        db.put = async (key, value, options = {}) => {
+            if (options.expirationTtl != null) {
+                throw new Error('KV PUT failed: 400 Invalid expiration_ttl');
+            }
+            return originalPut(key, value, options);
+        };
+
+        const { token, cookie } = await sessions.createSession({}, 'admin', 'clockcycas');
+        const stored = JSON.parse(await db.get(`manage@session@${token}`));
+        assert.equal(stored.authType, 'admin');
+        assert.equal(stored.username, 'clockcycas');
+        assert.match(cookie, new RegExp(`admin_session=${token}`));
+    });
+
     it('creates independent HttpOnly sessions with configured TTL and Secure cookies', async () => {
         for (const [authType, days] of [['admin', 7], ['user', 2]]) {
             const { token, cookie } = await sessions.createSession({}, authType);
