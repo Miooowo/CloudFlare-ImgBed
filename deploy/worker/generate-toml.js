@@ -21,7 +21,23 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const outputPath = join(__dirname, 'wrangler.toml');
 
 const env = process.env;
-const name = env.WORKER_NAME || 'cloudflare-imgbed';
+
+// GitHub Secrets 经常带上末尾换行。TOML 基本字符串不能包含控制字符，
+// 所以先去掉首尾空白，中间仍有控制字符时直接失败，避免写出非法配置。
+function plainValue(label, value) {
+    if (value == null || value === '') return '';
+    const trimmed = String(value).trim();
+    if (trimmed && (/[\u0000-\u001F\u007F]/.test(trimmed) || !trimmed.isWellFormed())) {
+        console.error(`Error: ${label} must be a single-line value without control characters.`);
+        process.exit(1);
+    }
+    return trimmed;
+}
+
+const name = plainValue('WORKER_NAME', env.WORKER_NAME) || 'cloudflare-imgbed';
+const d1DatabaseId = plainValue('D1_DATABASE_ID', env.D1_DATABASE_ID);
+const kvNamespaceId = plainValue('KV_NAMESPACE_ID', env.KV_NAMESPACE_ID);
+const r2BucketName = plainValue('R2_BUCKET_NAME', env.R2_BUCKET_NAME);
 
 // JSON 字符串转义适用于 TOML 基本字符串，另外转义 TOML 禁止的 DEL 字符。
 const tomlString = (value) => JSON.stringify(value).replace(/\u007f/g, '\\u007f');
@@ -126,7 +142,7 @@ if (expiryCron && !/^[0-9A-Za-z*\/,#?-]+(\s+[0-9A-Za-z*\/,#?-]+){4}$/.test(expir
     process.exit(1);
 }
 
-let toml = `name = "${name}"
+let toml = `name = ${tomlString(name)}
 main = "index.js"
 compatibility_date = "2024-08-21"
 compatibility_flags = ["global_fetch_strictly_public"]
@@ -141,30 +157,30 @@ binding = "IMAGES"
 `;
 
 // D1 数据库
-if (env.D1_DATABASE_ID) {
+if (d1DatabaseId) {
     toml += `
 [[d1_databases]]
 binding = "img_d1"
 database_name = "img_d1"
-database_id = "${env.D1_DATABASE_ID}"
+database_id = ${tomlString(d1DatabaseId)}
 `;
 }
 
 // KV 命名空间
-if (env.KV_NAMESPACE_ID) {
+if (kvNamespaceId) {
     toml += `
 [[kv_namespaces]]
 binding = "img_url"
-id = "${env.KV_NAMESPACE_ID}"
+id = ${tomlString(kvNamespaceId)}
 `;
 }
 
 // R2 存储桶
-if (env.R2_BUCKET_NAME) {
+if (r2BucketName) {
     toml += `
 [[r2_buckets]]
 binding = "img_r2"
-bucket_name = "${env.R2_BUCKET_NAME}"
+bucket_name = ${tomlString(r2BucketName)}
 `;
 }
 
@@ -201,11 +217,11 @@ if (env.GITHUB_OUTPUT) {
 
 // 所有业务变量的值都隐藏，避免依赖变量命名规则判断是否敏感。
 const safeToml = configWithoutVars
-    .replace(/database_id = ".*"/g, 'database_id = "***"')
-    .replace(/(id = )".*"/g, '$1"***"')
-    .replace(/(TOKEN.*= )".*"/gi, '$1"***"')
-    .replace(/(KEY.*= )".*"/gi, '$1"***"')
-    .replace(/(SECRET.*= )".*"/gi, '$1"***"');
+    .replace(/database_id = "[\s\S]*?"/g, 'database_id = "***"')
+    .replace(/(id = )"[\s\S]*?"/g, '$1"***"')
+    .replace(/(TOKEN.*= )"[\s\S]*?"/gi, '$1"***"')
+    .replace(/(KEY.*= )"[\s\S]*?"/gi, '$1"***"')
+    .replace(/(SECRET.*= )"[\s\S]*?"/gi, '$1"***"');
 
 console.log('Generated deploy/worker/wrangler.toml:');
 console.log(safeToml);

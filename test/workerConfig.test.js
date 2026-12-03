@@ -58,6 +58,38 @@ binding = "IMAGES"
         assert.equal(generate('').toml, baseline.toml);
     });
 
+    it('trims line endings from worker name and binding ids before writing TOML', () => {
+        const kv = '0123456789abcdef0123456789abcdef';
+        const result = generate(undefined, {
+            WORKER_NAME: 'cloudflare-imgbed\n',
+            D1_DATABASE_ID: 'database-test\r\n',
+            KV_NAMESPACE_ID: `${kv}\n`,
+            R2_BUCKET_NAME: 'bucket-test\r\n',
+        });
+        assert.equal(result.status, 0, result.stderr);
+        assert.match(result.toml, /^name = "cloudflare-imgbed"\n/);
+        assert.ok(result.toml.includes('database_id = "database-test"\n'));
+        assert.ok(result.toml.includes(`id = "${kv}"\n`));
+        assert.ok(result.toml.includes('bucket_name = "bucket-test"\n'));
+        assert.equal(/[\u0000-\u0009\u000B-\u001F\u007F]/.test(result.toml), false);
+        assert.equal(result.stdout.includes(kv), false);
+    });
+
+    it('omits a binding when its id is only whitespace', () => {
+        const result = generate(undefined, { KV_NAMESPACE_ID: '\n\r\t ' });
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(result.toml.includes('kv_namespaces'), false);
+    });
+
+    it('rejects a binding id that still contains a control character without leaking it', () => {
+        const result = generate(undefined, { KV_NAMESPACE_ID: 'kv-secret\nprivate-tail' });
+        assert.notEqual(result.status, 0);
+        assert.match(result.stderr, /KV_NAMESPACE_ID/);
+        assert.equal(result.stderr.includes('kv-secret'), false);
+        assert.equal(result.stderr.includes('private-tail'), false);
+        assert.equal(result.toml, null);
+    });
+
     it('places scalars at the root, nested fields in their tables, and keeps bindings, vars and Cron', () => {
         const result = generate(JSON.stringify({
             workers_dev: false,
