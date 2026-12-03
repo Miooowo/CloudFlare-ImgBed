@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import {
+    buildMetadata,
+    changesFromCompare,
+    changesFromPush,
+    fileIdForRepoPath,
+    fitKvMetadata,
+    githubSyncConfig,
+    isOwnedGithubRecord,
+    isSyncedImage,
+    publicFileUrl,
+    verifyGithubSignature,
+} from '../functions/utils/github/githubSync.js';
+
+const config = githubSyncConfig({});
+
+assert.equal(config.repo, 'Miooowo/miowo_photobed');
+assert.equal(config.branch, 'main');
+assert.equal(config.path, 'probably_stolen');
+assert.equal(config.customUrl, 'https://cdn.jsdelivr.net/gh/Miooowo/miowo_photobed@main');
+
+assert.equal(
+    fileIdForRepoPath('probably_stolen/original/.22 SR弹药.png'),
+    'probably_stolen/original/.22_SR弹药.png'
+);
+assert.equal(isSyncedImage('probably_stolen/large/a.webp', config.path), true);
+assert.equal(isSyncedImage('readme/logo.png', config.path), false);
+assert.equal(isSyncedImage('probably_stolen/note.txt', config.path), false);
+
+const commit = 'a'.repeat(40);
+assert.equal(
+    publicFileUrl(config, 'probably_stolen/original/a b.png', commit),
+    `https://cdn.jsdelivr.net/gh/Miooowo/miowo_photobed@${commit}/probably_stolen/original/a%20b.png`
+);
+
+const changes = changesFromCompare([
+    { status: 'added', filename: 'probably_stolen/large/new.webp', sha: 'blob1' },
+    { status: 'modified', filename: 'README.md', sha: 'blob2' },
+    { status: 'removed', filename: 'probably_stolen/original/old.png' },
+    {
+        status: 'renamed',
+        filename: 'probably_stolen/original/next.png',
+        previous_filename: 'probably_stolen/original/prev.png',
+        sha: 'blob3',
+    },
+], config);
+assert.deepEqual(changes.map(change => change.action + ':' + change.repoPath), [
+    'upsert:probably_stolen/large/new.webp',
+    'remove:probably_stolen/original/old.png',
+    'remove:probably_stolen/original/prev.png',
+    'upsert:probably_stolen/original/next.png',
+]);
+
+const pushed = changesFromPush({
+    commits: [{ added: ['probably_stolen/original/new.png'], modified: ['README.md'], removed: [] }],
+}, config);
+assert.deepEqual(pushed, [{ action: 'upsert', repoPath: 'probably_stolen/original/new.png', blobSha: '' }]);
+assert.equal(changesFromPush({ commits: new Array(20).fill({ added: [] }) }, config), null);
+
+const metadata = buildMetadata(config, changes[0], commit, { Tags: ['kept'], FileSize: '1.20' });
+assert.equal(metadata.Channel, 'External');
+assert.equal(metadata.ChannelName, 'GitHub');
+assert.equal(metadata.Directory, 'probably_stolen/large/');
+assert.equal(metadata.FileType, 'image/webp');
+assert.deepEqual(metadata.Tags, ['kept']);
+assert.equal(metadata.FileSize, '1.20');
+assert.equal(metadata.ExternalLink.includes(commit), true);
+
+assert.equal(isOwnedGithubRecord({ Channel: 'TelegramNew' }, config, 'probably_stolen/a.png'), false);
+assert.equal(isOwnedGithubRecord({
+    Channel: 'External',
+    ExternalLink: 'https://cdn.jsdelivr.net/gh/Miooowo/miowo_photobed@main/probably_stolen/original/a%20b.png',
+}, config, 'probably_stolen/original/a b.png'), true);
+
+const body = '{"ok":true}';
+const secret = 'test-secret';
+const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+);
+const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(body)));
+const header = 'sha256=' + [...mac].map(byte => byte.toString(16).padStart(2, '0')).join('');
+const bulky = fitKvMetadata({ ...metadata, UploadAddress: 'x'.repeat(2000), Tags: ['a'.repeat(2000)] });
+assert.ok(new TextEncoder().encode(JSON.stringify(bulky)).length <= 1024);
+assert.equal(bulky.ExternalLink, metadata.ExternalLink);
+assert.equal(bulky.Channel, 'External');
+
+assert.equal(await verifyGithubSignature(secret, body, header), true);
+assert.equal(await verifyGithubSignature(secret, body, header.replace('a', 'b')), false);
+assert.equal(await verifyGithubSignature(secret, body + ' ', header), false);
+
+console.log('github sync checks ok');

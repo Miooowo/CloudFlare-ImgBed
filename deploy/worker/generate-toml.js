@@ -11,6 +11,7 @@
  *                     type 默认 text；secret 单独生成文件供部署后批量上传
  *   WRANGLER_CONFIG - 可选，追加 Wrangler 配置的 JSON 对象
  *   EXPIRY_CLEANUP_CRON - 可选，文件有效期清理的 Cron 表达式（5 段格式，如每 30 分钟一次），不填则不生成定时任务
+ *   GITHUB_WEBHOOK_SECRET - 可选，GitHub 推送同步的签名密钥，部署后作为 Worker Secret 上传
  */
 
 import { appendFileSync, writeFileSync } from 'fs';
@@ -133,6 +134,11 @@ if (env.WORKER_VARS) {
         }
         (type === 'secret' ? secretVars : textVars)[key] = String(value);
     }
+}
+
+const githubWebhookSecret = plainValue('GITHUB_WEBHOOK_SECRET', env.GITHUB_WEBHOOK_SECRET);
+if (githubWebhookSecret) {
+    secretVars.GITHUB_WEBHOOK_SECRET = githubWebhookSecret;
 }
 
 // 文件有效期清理的定时任务，只接受 5 段 Cron 表达式

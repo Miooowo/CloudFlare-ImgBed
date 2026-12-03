@@ -32,6 +32,7 @@ import * as apiManageCusConfigList from '../../functions/api/manage/cusConfig/li
 import * as apiManageCusConfigWhiteip from '../../functions/api/manage/cusConfig/whiteip.js';
 import * as apiManageDedupScan from '../../functions/api/manage/dedup/scan.js';
 import * as apiManageDeleteBatch from '../../functions/api/manage/delete/batch.js';
+import * as apiManageGithubSync from '../../functions/api/manage/github/sync.js';
 import * as apiManageSysConfigAi from '../../functions/api/manage/sysConfig/ai.js';
 import * as apiManageSysConfigOthers from '../../functions/api/manage/sysConfig/others.js';
 import * as apiManageSysConfigPage from '../../functions/api/manage/sysConfig/page.js';
@@ -46,6 +47,7 @@ import * as apiAuthLogout from '../../functions/api/auth/logout.js';
 import * as apiAuthResetAuth from '../../functions/api/auth/resetAuth.js';
 import * as apiAuthSessionCheck from '../../functions/api/auth/sessionCheck.js';
 import * as apiBingWallpaper_index from '../../functions/api/bing/wallpaper/index.js';
+import * as apiGithubWebhook from '../../functions/api/github/webhook.js';
 import * as apiManageApiTokens from '../../functions/api/manage/apiTokens.js';
 import * as apiManageExpiry from '../../functions/api/manage/expiry.js';
 import * as apiManageList from '../../functions/api/manage/list.js';
@@ -93,6 +95,7 @@ const routes = [
     { path: '/api/manage/cusConfig/whiteip', module: apiManageCusConfigWhiteip, middlewares: [mw_root, mw_api, mw_api_manage] },
     { path: '/api/manage/dedup/scan', module: apiManageDedupScan, middlewares: [mw_root, mw_api, mw_api_manage] },
     { path: '/api/manage/delete/batch', module: apiManageDeleteBatch, middlewares: [mw_root, mw_api, mw_api_manage] },
+    { path: '/api/manage/github/sync', module: apiManageGithubSync, middlewares: [mw_root, mw_api, mw_api_manage] },
     { path: '/api/manage/sysConfig/ai', module: apiManageSysConfigAi, middlewares: [mw_root, mw_api, mw_api_manage] },
     { path: '/api/manage/sysConfig/others', module: apiManageSysConfigOthers, middlewares: [mw_root, mw_api, mw_api_manage] },
     { path: '/api/manage/sysConfig/page', module: apiManageSysConfigPage, middlewares: [mw_root, mw_api, mw_api_manage] },
@@ -107,6 +110,7 @@ const routes = [
     { path: '/api/auth/resetAuth', module: apiAuthResetAuth, middlewares: [mw_root, mw_api] },
     { path: '/api/auth/sessionCheck', module: apiAuthSessionCheck, middlewares: [mw_root, mw_api] },
     { path: '/api/bing/wallpaper', module: apiBingWallpaper_index, middlewares: [mw_root, mw_api] },
+    { path: '/api/github/webhook', module: apiGithubWebhook, middlewares: [mw_root, mw_api] },
     { path: '/api/manage/apiTokens', module: apiManageApiTokens, middlewares: [mw_root, mw_api, mw_api_manage] },
     { path: '/api/manage/expiry', module: apiManageExpiry, middlewares: [mw_root, mw_api, mw_api_manage] },
     { path: '/api/manage/list', module: apiManageList, middlewares: [mw_root, mw_api, mw_api_manage] },

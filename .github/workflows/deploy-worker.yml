@@ -78,6 +78,7 @@ jobs:
           WORKER_VARS: ${{ secrets.WORKER_VARS }}
           WRANGLER_CONFIG: ${{ secrets.WRANGLER_CONFIG }}
           EXPIRY_CLEANUP_CRON: ${{ secrets.EXPIRY_CLEANUP_CRON }}
+          GITHUB_WEBHOOK_SECRET: ${{ secrets.IMG_GITHUB_WEBHOOK_SECRET }}
         run: node deploy/worker/generate-toml.js
 
       - name: Deploy to Cloudflare Workers
