@@ -164,17 +164,34 @@ function makeToggle(text, title, pressed, onClick) {
     return button;
 }
 
+function searchClearLeft(headerRight) {
+    const search = headerRight.querySelector('.search-box');
+    if (!search) return headerRight.getBoundingClientRect().left;
+    const rect = search.getBoundingClientRect();
+    if (!search.classList.contains('expanded')) return rect.left;
+    const target = window.matchMedia('(max-width: 768px)').matches ? 150 : 180;
+    return Math.min(rect.left, rect.right - target);
+}
+
 function placeControls() {
     const bar = document.getElementById('browse-view-controls');
     const headerRight = document.querySelector('.public-browse .header-right');
     const gallery = document.querySelector('.public-browse .gallery-container');
     if (!bar || !headerRight) return;
+    const search = headerRight.querySelector('.search-box');
+    if (search && search.dataset.browseWatch !== '1') {
+        search.dataset.browseWatch = '1';
+        search.addEventListener('transitionend', event => {
+            if (event.propertyName === 'width') placeControls();
+        });
+    }
     bar.style.width = 'fit-content';
     bar.style.justifyContent = '';
     const right = headerRight.getBoundingClientRect();
     const crumb = document.querySelector('.public-browse .breadcrumb')?.getBoundingClientRect();
     const width = bar.offsetWidth || 132;
-    const left = right.left + window.scrollX - width - 8;
+    const anchorLeft = searchClearLeft(headerRight);
+    const left = anchorLeft + window.scrollX - width - 8;
     const overlapsCrumb = crumb && left < crumb.right + window.scrollX + 8;
     if (left < 8 || overlapsCrumb) {
         bar.style.top = `${right.bottom + window.scrollY + 8}px`;
@@ -346,9 +363,18 @@ function syncButtons() {
 let observer = null;
 let scheduled = false;
 
+function pointLogoHome() {
+    const logo = document.querySelector('.public-browse a.logo');
+    if (!logo || logo.getAttribute('href') === 'https://cycasimg.xyz/') return;
+    logo.href = 'https://cycasimg.xyz/';
+    logo.target = '_self';
+    logo.removeAttribute('rel');
+}
+
 function refresh() {
     mountHomeLink();
     if (!onBrowse()) return;
+    pointLogoHome();
     mountControls();
     document.querySelectorAll('.public-browse .image-wrapper img, .public-browse img.preview-image').forEach(tuneImage);
 }
