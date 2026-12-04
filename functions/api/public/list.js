@@ -4,6 +4,8 @@
  */
 import { fetchOthersConfig } from "../../utils/sysConfig";
 import { readIndex } from '../../utils/indexManager.js';
+import { backfillGithubImages } from '../../utils/github/backfillGithub.js';
+import { publicListCacheKey, readPublicListGeneration } from '../../utils/publicListCache.js';
 
 // CORS 跨域响应头
 const corsHeaders = {
@@ -60,9 +62,10 @@ function isAllowedDirectory(dir, allowedDirs) {
  * @returns {Promise<Object>} 文件列表和目录列表，包含 fromCache 字段
  */
 async function getPublicFileList(context, url, dir, recursive) {
-    // 构建缓存键（目录格式去掉末尾的/，与清除缓存时的格式一致）
+    // 目录格式去掉末尾的/。缓存键带上索引代数，旧机房里的 24 小时快照不会继续被读到。
     const cacheDir = dir.replace(/\/$/, '');
-    const cacheKey = `${url.origin}/api/publicFileList?dir=${cacheDir}&recursive=${recursive}`;
+    const generation = await readPublicListGeneration(context.env);
+    const cacheKey = publicListCacheKey(url.origin, cacheDir, recursive, generation);
 
     // 检查缓存中是否有记录
     const cache = caches.default;
@@ -102,13 +105,16 @@ async function getPublicFileList(context, url, dir, recursive) {
         totalCount: result.totalCount,
     };
 
-    // 缓存结果，缓存时间为24小时
-    await cache.put(cacheKey, new Response(JSON.stringify(cacheData), {
-        headers: {
-            "Content-Type": "application/json",
-            "Cache-Control": "public, max-age=86400",
-        }
-    }));
+    // 读取期间如果索引又更新了，不把旧结果写进新代数，避免数量停在补齐前。
+    const generationAfter = await readPublicListGeneration(context.env);
+    if (!result.indexPending && generationAfter === generation) {
+        await cache.put(cacheKey, new Response(JSON.stringify(cacheData), {
+            headers: {
+                "Content-Type": "application/json",
+                "Cache-Control": "public, max-age=86400",
+            }
+        }));
+    }
 
     cacheData.fromCache = false;
     return cacheData;
@@ -185,6 +191,13 @@ export async function onRequest(context) {
         // 解析分页参数
         const start = parseInt(url.searchParams.get('start'), 10) || 0;
         const count = parseInt(url.searchParams.get('count'), 10) || 50;
+
+        // 先按仓库文件树补上索引里缺的图片，再读目录。补齐会换掉缓存代数。
+        try {
+            await backfillGithubImages(context);
+        } catch (error) {
+            console.error('GitHub image backfill failed:', error);
+        }
 
         // 获取文件列表（带缓存）
         const cachedData = await getPublicFileList(context, url, dir, recursive);

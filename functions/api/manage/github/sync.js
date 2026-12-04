@@ -1,9 +1,11 @@
 import { getDatabase } from '../../../utils/databaseAdapter.js';
 import { applyGithubChanges } from '../../../utils/github/applyGithubSync.js';
+import { backfillGithubImages } from '../../../utils/github/backfillGithub.js';
 import {
     changesFromCompare,
     githubHeaders,
     githubSyncConfig,
+    GITHUB_DIFF_FILE_CAP,
 } from '../../../utils/github/githubSync.js';
 
 const HEAD_KEY = 'manage@githubSync@head';
@@ -38,10 +40,12 @@ export async function onRequestPost(context) {
             }
             throw error;
         }
-        return json({ ok: true, head: after, upserted: 0, removed: 0, skipped: 0 });
+        const filled = await backfillGithubImages(context, { force: true });
+        return json({ ok: !filled.error, head: after, ...filled }, filled.error === 'quota' ? 429 : (filled.error ? 502 : 200));
     }
     if (head === after) {
-        return json({ ok: true, head, upserted: 0, removed: 0, skipped: 0 });
+        const filled = await backfillGithubImages(context, { force: true });
+        return json({ ok: !filled.error, head, ...filled }, filled.error === 'quota' ? 429 : (filled.error ? 502 : 200));
     }
 
     const compareResponse = await fetch(`https://api.github.com/repos/${config.repo}/compare/${head}...${after}`, {
@@ -51,7 +55,18 @@ export async function onRequestPost(context) {
     const compare = await compareResponse.json();
     const changes = changesFromCompare(compare.files, config);
     const result = await applyGithubChanges(env, changes, after);
-    return json({ ok: !result.error, head: after, ...result }, result.error ? 429 : 200);
+    if (result.error) return json({ ok: false, head: after, ...result }, 429);
+    if ((compare.files || []).length >= GITHUB_DIFF_FILE_CAP) {
+        const filled = await backfillGithubImages(context, { force: true });
+        return json({
+            ok: !filled.error,
+            head: after,
+            upserted: (result.upserted || 0) + (filled.upserted || 0),
+            removed: result.removed || 0,
+            skipped: result.skipped || 0,
+        }, filled.error === 'quota' ? 429 : (filled.error ? 502 : 200));
+    }
+    return json({ ok: true, head: after, ...result });
 }
 
 function json(body, status = 200) {

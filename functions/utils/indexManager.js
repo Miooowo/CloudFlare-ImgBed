@@ -39,6 +39,7 @@
 
 import { getDatabase, checkDatabaseConfig } from './databaseAdapter.js';
 import { getFileTypeCategory } from './mimeTypes.js';
+import { bumpPublicListGeneration } from './publicListCache.js';
 
 const INDEX_KEY = 'manage@index';
 const INDEX_META_KEY = 'manage@index@meta'; // 索引元数据键
@@ -303,7 +304,7 @@ export async function batchMoveFilesInIndex(context, moveOperations) {
  * @returns {Object} 合并结果
  */
 export async function mergeOperationsToIndex(context, options = {}) {
-    const { request } = context;
+    const { env } = context;
     const { cleanupAfterMerge = true } = options;
     
     try {
@@ -423,6 +424,14 @@ export async function mergeOperationsToIndex(context, options = {}) {
             }
 
             console.log(`Index updated: ${addedCount} added, ${updatedCount} updated, ${removedCount} removed, ${movedCount} moved`);
+
+            if (addedCount || updatedCount || removedCount || movedCount) {
+                try {
+                    await bumpPublicListGeneration(env);
+                } catch (error) {
+                    console.error('Failed to bump public list generation:', error);
+                }
+            }
         }
 
         // 清理已处理的操作记录
@@ -430,19 +439,25 @@ export async function mergeOperationsToIndex(context, options = {}) {
             await cleanupOperations(context, processedOperationIds);
         }
 
-        // 如果未处理完所有操作，调用 merge-operations API 递归处理
+        // 单次最多合并 30 条。继续在本次请求里合并，避免浏览接口把未合并完的索引当成失败并显示 0。
         if (!isALLOperations) {
-            console.log('There are remaining operations, will process them in subsequent calls.');
-
-            const headers = new Headers(request.headers);
-            const originUrl = new URL(request.url);
-            const mergeUrl = `${originUrl.protocol}//${originUrl.host}/api/manage/list?action=merge-operations`;
-
-            await fetch(mergeUrl, { method: 'GET', headers });
-
+            console.log('There are remaining operations, continuing merge.');
+            const mergeRound = options.mergeRound || 0;
+            if (mergeRound < 40) {
+                return mergeOperationsToIndex(context, { ...options, mergeRound: mergeRound + 1 });
+            }
+            if (context.waitUntil) {
+                context.waitUntil(mergeOperationsToIndex(context, { cleanupAfterMerge, mergeRound: 0 }));
+            }
             return {
-                success: false,
-                error: 'There are remaining operations, will process them in subsequent calls.'
+                success: true,
+                pending: true,
+                processedOperations: operationsProcessed,
+                addedCount,
+                updatedCount,
+                removedCount,
+                movedCount,
+                totalFiles: workingIndex.totalCount,
             };
         }
 
@@ -522,6 +537,7 @@ export async function readIndex(context, options = {}) {
         if (!mergeResult.success) {
             throw new Error('Failed to merge operations: ' + mergeResult.error);
         }
+        const indexPending = !!mergeResult.pending;
 
         // 获取当前索引
         const index = await getIndex(context);
@@ -731,6 +747,7 @@ export async function readIndex(context, options = {}) {
             directFolderCount: directFolderCount,
             indexLastUpdated: index.lastUpdated,
             returnedCount: resultFiles.length,
+            indexPending,
             success: true
         };
 
@@ -828,6 +845,12 @@ export async function rebuildIndex(context, progressCallback = null) {
         waitUntil(deleteAllOperations(context));
         waitUntil(clearChunkedIndex(context, true));
 
+
+        try {
+            await bumpPublicListGeneration(env);
+        } catch (error) {
+            console.error('Failed to bump public list generation:', error);
+        }
 
         console.log(`Index rebuild completed. Processed ${processedCount} files, indexed ${newIndex.totalCount} files.`);
         return {

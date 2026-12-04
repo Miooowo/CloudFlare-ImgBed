@@ -1,9 +1,11 @@
 import { applyGithubChanges } from '../../utils/github/applyGithubSync.js';
+import { backfillGithubImages, markGithubBackfillDirty } from '../../utils/github/backfillGithub.js';
 import {
     changesFromCompare,
     changesFromPush,
     githubHeaders,
     githubSyncConfig,
+    listedFilesMayBeTruncated,
     verifyGithubSignature,
 } from '../../utils/github/githubSync.js';
 
@@ -45,6 +47,7 @@ export async function onRequestPost(context) {
         return json({ ok: true, ignored: 'unusable push range' });
     }
 
+    let compareFiles = null;
     let changes = changesFromPush(payload, config);
     if (!changes) {
         const compareUrl = `https://api.github.com/repos/${config.repo}/compare/${payload.before}...${payload.after}`;
@@ -53,6 +56,7 @@ export async function onRequestPost(context) {
             compareResponse = await fetch(compareUrl, { headers: githubHeaders() });
         } catch (error) {
             console.error('GitHub compare request failed:', error);
+            await scheduleTreeBackfill(context);
             return json({ error: 'GitHub compare failed' }, 502);
         }
         if (compareResponse.status === 404) {
@@ -60,18 +64,33 @@ export async function onRequestPost(context) {
         }
         if (!compareResponse.ok) {
             console.error('GitHub compare returned', compareResponse.status);
+            await scheduleTreeBackfill(context);
             return json({ error: 'GitHub compare failed' }, 502);
         }
         const compare = await compareResponse.json();
-        changes = changesFromCompare(compare.files, config);
+        compareFiles = compare.files;
+        changes = changesFromCompare(compareFiles, config);
     }
+    const truncated = listedFilesMayBeTruncated(payload, compareFiles);
     try {
         const result = await applyGithubChanges(env, changes, payload.after);
+        if (truncated) await scheduleTreeBackfill(context);
         return json({ ok: !result.error, ...result }, result.error ? 429 : 200);
     } catch (error) {
         console.error('GitHub sync failed:', error);
         return json({ error: 'GitHub sync failed' }, 500);
     }
+}
+
+async function scheduleTreeBackfill(context) {
+    try {
+        await markGithubBackfillDirty(context.env);
+    } catch (error) {
+        console.error('Failed to mark GitHub backfill dirty:', error);
+    }
+    const run = backfillGithubImages(context, { force: true });
+    if (context.waitUntil) context.waitUntil(run);
+    else await run;
 }
 
 function json(body, status = 200) {

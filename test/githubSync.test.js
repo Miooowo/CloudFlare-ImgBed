@@ -8,9 +8,12 @@ import {
     githubSyncConfig,
     isOwnedGithubRecord,
     isSyncedImage,
+    listedFilesMayBeTruncated,
     publicFileUrl,
+    repoImagesMissingFromIndex,
     verifyGithubSignature,
 } from '../functions/utils/github/githubSync.js';
+import { publicListCacheKey } from '../functions/utils/publicListCache.js';
 
 const config = githubSyncConfig({});
 
@@ -95,5 +98,32 @@ assert.equal(bulky.Channel, 'External');
 assert.equal(await verifyGithubSignature(secret, body, header), true);
 assert.equal(await verifyGithubSignature(secret, body, header.replace('a', 'b')), false);
 assert.equal(await verifyGithubSignature(secret, body + ' ', header), false);
+
+assert.equal(listedFilesMayBeTruncated({
+    commits: [{ added: ['a.png'], modified: [], removed: [] }],
+}, null), false);
+assert.equal(listedFilesMayBeTruncated({ commits: new Array(20).fill({ added: ['a.png'] }) }, null), true);
+assert.equal(listedFilesMayBeTruncated({
+    commits: [{ added: new Array(300).fill('a.png'), modified: [], removed: [] }],
+}, null), true);
+assert.equal(listedFilesMayBeTruncated({
+    commits: [{ added: ['a.png'], modified: [], removed: [] }],
+}, new Array(300).fill({ filename: 'a.png' })), true);
+
+assert.deepEqual(repoImagesMissingFromIndex([
+    'slay the spire 2/images/packed/card_portraits/beta.png',
+    'slay the spire 2/images/packed/intents/intent_unknown.png',
+    'notes.txt',
+    'outside/photo.png',
+], [
+    'slay_the_spire_2/images/packed/card_portraits/beta.png',
+], 'slay the spire 2'), [
+    'slay the spire 2/images/packed/intents/intent_unknown.png',
+]);
+
+assert.equal(
+    publicListCacheKey('https://cycasimg.xyz', 'slay_the_spire_2/images/packed/', false, 3),
+    'https://cycasimg.xyz/api/publicFileList?dir=slay_the_spire_2/images/packed&recursive=false&v=2&gen=3'
+);
 
 console.log('github sync checks ok');

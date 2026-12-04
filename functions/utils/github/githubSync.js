@@ -12,6 +12,9 @@ const IMAGE_TYPES = {
 
 const UNSAFE_SEGMENT = /[\\:\*\?"'<>\| \(\)\[\]\{\}#%\^`~;@&=\+\$,]/g;
 
+// push 载荷和 compare 接口在文件数达到这个上限后会丢掉后面的路径。
+export const GITHUB_DIFF_FILE_CAP = 300;
+
 export function githubSyncConfig(env = {}) {
     const repo = String(env.GITHUB_SYNC_REPO || 'Miooowo/miowo_photobed').trim();
     const branch = String(env.GITHUB_SYNC_BRANCH || 'main').trim();
@@ -71,6 +74,35 @@ export function changesFromPush(payload, config) {
         for (const filename of commit.modified || []) files.push({ status: 'modified', filename, sha: '' });
     }
     return changesFromCompare(files, config);
+}
+
+// 提交过多、单个提交的文件列表达到上限，或 compare 只返回了上限条数时，文件列表不完整。
+export function listedFilesMayBeTruncated(payload, compareFiles) {
+    const commits = payload && Array.isArray(payload.commits) ? payload.commits : [];
+    if (!commits.length || commits.length >= 20) return true;
+    let total = 0;
+    for (const commit of commits) {
+        const count = ['added', 'modified', 'removed'].reduce((sum, key) => {
+            const names = commit && commit[key];
+            return sum + (Array.isArray(names) ? names.length : 0);
+        }, 0);
+        if (count >= GITHUB_DIFF_FILE_CAP) return true;
+        total += count;
+    }
+    if (total >= GITHUB_DIFF_FILE_CAP) return true;
+    return Array.isArray(compareFiles) && compareFiles.length >= GITHUB_DIFF_FILE_CAP;
+}
+
+// 仓库里有、索引里没有的图片。路径会先按上传规则把空格等字符换成下划线。
+export function repoImagesMissingFromIndex(paths, indexedIds, basePath) {
+    const indexed = indexedIds instanceof Set ? indexedIds : new Set(indexedIds || []);
+    const missing = [];
+    for (const repoPath of paths || []) {
+        if (!isSyncedImage(repoPath, basePath)) continue;
+        const fileId = fileIdForRepoPath(repoPath);
+        if (!indexed.has(fileId)) missing.push(repoPath);
+    }
+    return missing;
 }
 
 export function changesFromCompare(files, config) {
