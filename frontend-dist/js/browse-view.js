@@ -17,6 +17,57 @@ export function readBrowseFlag(value, fallback) {
     return fallback;
 }
 
+export const PACKAGE_LIMIT_ERROR = 'Package size exceeded the configured limit of 50 MB';
+
+export function isPackageLimitError(body) {
+    return String(body || '').includes(PACKAGE_LIMIT_ERROR);
+}
+
+export function isBrowseRoot(pathname) {
+    const path = String(pathname || '').replace(/\/+$/, '');
+    return path === '/browse';
+}
+
+export function isHomePath(pathname) {
+    const path = String(pathname || '').replace(/\/+$/, '');
+    return path === '' || path === '/';
+}
+
+export async function loadRandomImage(fetchImpl, attempts = 6) {
+    let lastError = '没有抽到图片';
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+        const listed = await fetchImpl('/random');
+        const listedType = String(listed.headers.get('content-type') || '').toLowerCase();
+        const listedText = listedType.includes('json') ? '' : await listed.text();
+        if (isPackageLimitError(listedText)) continue;
+        let data = null;
+        if (listedType.includes('json')) {
+            data = await listed.json();
+        } else if (listedText) {
+            try {
+                data = JSON.parse(listedText);
+            } catch {
+                data = null;
+            }
+        }
+        if (!listed.ok) {
+            const message = (data && data.error) || listedText.slice(0, 180) || '随机图不可用';
+            throw new Error(message === 'Random is disabled' ? '随机图没有打开' : message);
+        }
+        if (!data || !data.url) throw new Error('没有可随机的图片');
+        const file = await fetchImpl(data.url);
+        const fileType = String(file.headers.get('content-type') || '').toLowerCase();
+        if (!fileType.startsWith('image/')) {
+            const text = await file.text();
+            if (isPackageLimitError(text)) continue;
+            lastError = '这张图打不开';
+            continue;
+        }
+        return { url: data.url, blob: await file.blob() };
+    }
+    throw new Error(lastError);
+}
+
 const STYLE = `
 .browse-view-controls{position:absolute;z-index:120;display:flex;align-items:center;gap:6px}
 .browse-view-toggle{height:2.5rem;padding:0 10px;border-radius:12px;border:1px solid var(--glass-border,rgba(255,255,255,.14));background:var(--glass-bg,rgba(255,255,255,.06));color:#9a9a9a;font-size:12px;line-height:1;cursor:pointer}
@@ -33,6 +84,15 @@ html[data-browse-names="1"][data-browse-size="original"] .public-browse .waterfa
 html[data-browse-size="original"] .public-browse .image-wrapper:has(img){width:fit-content;max-width:100%;min-height:0;margin-inline:auto}
 html[data-browse-size="original"] .public-browse .image-wrapper img{width:auto;height:auto;max-width:100%}
 .browse-preview-name{position:fixed;left:50%;bottom:72px;transform:translateX(-50%);z-index:1011;max-width:80vw;color:#fff;font-size:14px;line-height:1.4;text-align:center;word-break:break-all;text-shadow:0 1px 2px #000;pointer-events:none}
+#home-browse-link{position:fixed;z-index:40;display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:12px;border:1px solid rgb(52,52,58);background:rgba(30,30,30,.5);color:#d4d4d8;text-decoration:none}
+#home-browse-link svg{width:18px;height:18px}
+html:not(.dark) #home-browse-link{background:rgba(255,255,255,.78);color:#3f3f46;border-color:rgba(0,0,0,.12)}
+#browse-random-layer[hidden]{display:none !important}
+#browse-random-layer{position:fixed;inset:0;z-index:1400;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(0,0,0,.82);padding:24px}
+#browse-random-layer img{max-width:min(92vw,1200px);max-height:72vh;width:auto;height:auto;image-rendering:auto}
+#browse-random-layer .browse-random-name{max-width:80vw;color:#fff;font-size:14px;line-height:1.4;text-align:center;word-break:break-all}
+#browse-random-layer .browse-random-actions{display:flex;gap:8px}
+#browse-random-layer .browse-random-status{color:#ddd;font-size:14px}
 @media (max-width:600px){
   .browse-view-toggle{height:2rem;padding:0 8px;font-size:11px}
 }
@@ -132,6 +192,105 @@ function placeControls() {
     bar.style.right = 'auto';
 }
 
+const HOME_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5" fill="currentColor" stroke="none"></circle><path d="M21 15l-5-5L5 21"></path></svg>';
+
+function mountHomeLink() {
+    if (!isHomePath(location.pathname)) {
+        document.getElementById('home-browse-link')?.remove();
+        return;
+    }
+    const anchor = document.querySelector('.upload-folder-container');
+    if (!anchor) return;
+    let link = document.getElementById('home-browse-link');
+    if (!link) {
+        link = document.createElement('a');
+        link.id = 'home-browse-link';
+        link.href = '/browse/';
+        link.title = '浏览图片';
+        link.setAttribute('aria-label', '浏览图片');
+        link.innerHTML = HOME_ICON;
+        document.body.appendChild(link);
+    }
+    const box = anchor.getBoundingClientRect();
+    const size = 40;
+    let left = box.left - size - 8;
+    let top = box.top;
+    if (left < 8) {
+        left = 12;
+        top = box.bottom + 8;
+    }
+    link.style.left = `${left}px`;
+    link.style.top = `${top}px`;
+}
+
+let randomToken = 0;
+
+function randomLayer() {
+    let layer = document.getElementById('browse-random-layer');
+    if (layer) return layer;
+    layer = document.createElement('div');
+    layer.id = 'browse-random-layer';
+    layer.hidden = true;
+    layer.innerHTML = '<div class="browse-random-status"></div><img alt=""><div class="browse-random-name"></div><div class="browse-random-actions"></div>';
+    const actions = layer.querySelector('.browse-random-actions');
+    actions.append(
+        makeToggle('换一张', '再随机一张', false, () => { drawRandom(); }),
+        makeToggle('关闭', '关闭随机图片', false, () => { closeRandom(); })
+    );
+    layer.addEventListener('click', event => {
+        if (event.target === layer) closeRandom();
+    });
+    document.body.appendChild(layer);
+    return layer;
+}
+
+function showRandomState(message, imageUrl) {
+    const layer = randomLayer();
+    layer.hidden = false;
+    const status = layer.querySelector('.browse-random-status');
+    const image = layer.querySelector('img');
+    const name = layer.querySelector('.browse-random-name');
+    status.textContent = message || '';
+    const previous = image.src;
+    if (previous && previous.startsWith('blob:') && previous !== imageUrl) URL.revokeObjectURL(previous);
+    if (imageUrl) {
+        image.hidden = false;
+        image.src = imageUrl;
+        name.textContent = browseFileName(imageUrl);
+    } else {
+        image.hidden = true;
+        image.removeAttribute('src');
+        name.textContent = '';
+    }
+}
+
+function closeRandom() {
+    randomToken += 1;
+    const layer = document.getElementById('browse-random-layer');
+    if (!layer) return;
+    const image = layer.querySelector('img');
+    const src = image && image.src;
+    if (src && src.startsWith('blob:')) URL.revokeObjectURL(src);
+    layer.hidden = true;
+}
+
+async function drawRandom() {
+    const token = ++randomToken;
+    showRandomState('正在抽取');
+    try {
+        const result = await loadRandomImage(window.fetch.bind(window));
+        if (token !== randomToken) return;
+        const objectUrl = URL.createObjectURL(result.blob);
+        showRandomState('', objectUrl);
+        const image = randomLayer().querySelector('img');
+        image.alt = browseFileName(result.url);
+        tuneImage(image);
+    } catch (error) {
+        if (token !== randomToken) return;
+        showRandomState((error && error.message) || '没有抽到图片');
+    }
+}
+
 function mountControls() {
     if (!document.querySelector('.public-browse .header-right')) return;
     if (!document.getElementById('browse-view-controls')) {
@@ -152,6 +311,18 @@ function mountControls() {
             })
         );
         document.body.appendChild(bar);
+    }
+    const bar = document.getElementById('browse-view-controls');
+    let randomButton = document.getElementById('browse-random-button');
+    if (isBrowseRoot(location.pathname)) {
+        if (!randomButton && bar) {
+            randomButton = makeToggle('随机', '从全站随机看一张图片', false, () => { drawRandom(); });
+            randomButton.id = 'browse-random-button';
+            bar.appendChild(randomButton);
+        }
+    } else if (randomButton) {
+        randomButton.remove();
+        closeRandom();
     }
     syncButtons();
     placeControls();
@@ -175,6 +346,7 @@ let observer = null;
 let scheduled = false;
 
 function refresh() {
+    mountHomeLink();
     if (!onBrowse()) return;
     mountControls();
     document.querySelectorAll('.public-browse .image-wrapper img, .public-browse img.preview-image').forEach(tuneImage);
@@ -194,11 +366,8 @@ function onBrowse() {
 }
 
 function stop() {
-    if (observer) {
-        observer.disconnect();
-        observer = null;
-    }
     document.getElementById('browse-view-controls')?.remove();
+    closeRandom();
     const root = document.documentElement;
     root.removeAttribute('data-browse-names');
     root.removeAttribute('data-browse-size');
@@ -208,17 +377,23 @@ function stop() {
 }
 
 function start() {
-    if (observer || !document.body) return;
+    if (!document.body) return;
     applyPrefs();
     ensureStyle();
-    observer = new MutationObserver(schedule);
-    observer.observe(document.body, { childList: true, subtree: true });
+    if (!observer) {
+        observer = new MutationObserver(schedule);
+        observer.observe(document.body, { childList: true, subtree: true });
+    }
     schedule();
 }
 
 function syncRoute() {
     if (onBrowse()) start();
-    else stop();
+    else {
+        stop();
+        if (isHomePath(location.pathname)) start();
+        else document.getElementById('home-browse-link')?.remove();
+    }
 }
 
 function boot() {
@@ -238,6 +413,10 @@ function boot() {
     window.addEventListener('popstate', syncRoute);
     window.addEventListener('resize', () => {
         if (onBrowse()) placeControls();
+        if (isHomePath(location.pathname)) mountHomeLink();
+    });
+    window.addEventListener('keydown', event => {
+        if (event.key === 'Escape') closeRandom();
     });
     syncRoute();
 }
