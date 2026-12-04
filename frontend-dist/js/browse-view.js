@@ -244,7 +244,7 @@ function randomLayer() {
     return layer;
 }
 
-function showRandomState(message, imageUrl) {
+function showRandomState(message, imageUrl, fileName) {
     const layer = randomLayer();
     layer.hidden = false;
     const status = layer.querySelector('.browse-random-status');
@@ -256,7 +256,7 @@ function showRandomState(message, imageUrl) {
     if (imageUrl) {
         image.hidden = false;
         image.src = imageUrl;
-        name.textContent = browseFileName(imageUrl);
+        name.textContent = fileName || browseFileName(imageUrl);
     } else {
         image.hidden = true;
         image.removeAttribute('src');
@@ -281,9 +281,10 @@ async function drawRandom() {
         const result = await loadRandomImage(window.fetch.bind(window));
         if (token !== randomToken) return;
         const objectUrl = URL.createObjectURL(result.blob);
-        showRandomState('', objectUrl);
+        const fileName = browseFileName(result.url);
+        showRandomState('', objectUrl, fileName);
         const image = randomLayer().querySelector('img');
-        image.alt = browseFileName(result.url);
+        image.alt = fileName;
         tuneImage(image);
     } catch (error) {
         if (token !== randomToken) return;
