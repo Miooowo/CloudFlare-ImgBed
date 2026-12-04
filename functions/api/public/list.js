@@ -170,7 +170,7 @@ export async function onRequest(context) {
 
         // 检查目录权限
         if (!isAllowedDirectory(dir, allowedDirs)) {
-            return new Response(JSON.stringify({ error: 'Directory not allowed' }), {
+            return new Response(JSON.stringify({ error: 'Directory not allowed', allowedDirs }), {
                 status: 403,
                 headers: { 'Content-Type': 'application/json', ...corsHeaders }
             });

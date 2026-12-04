@@ -33,6 +33,32 @@ export function isHomePath(pathname) {
     return path === '' || path === '/';
 }
 
+export function isLibraryPath(pathname) {
+    const path = String(pathname || '').replace(/\/+$/, '');
+    return path === '/library';
+}
+
+// 根目录不公开时，用允许目录生成可以点进去的浏览链接。空名单或 * 表示整个图库仍公开。
+export function publicFolders(allowedDirs) {
+    if (!Array.isArray(allowedDirs)) return [];
+    const raw = allowedDirs;
+    const openAll = raw.length === 0 || raw.some(item => {
+        const dir = String(item || '').trim().replace(/^\/+|\/+$/g, '');
+        return dir === '' || dir === '*';
+    });
+    if (openAll) return [{ name: '全部图片', path: '', href: '/browse/' }];
+    const seen = new Set();
+    const folders = [];
+    for (const item of raw) {
+        const dir = String(item || '').trim().replace(/^\/+|\/+$/g, '');
+        if (!dir || seen.has(dir)) continue;
+        seen.add(dir);
+        const href = '/browse/' + dir.split('/').filter(Boolean).map(encodeURIComponent).join('/');
+        folders.push({ name: dir, path: dir, href });
+    }
+    return folders;
+}
+
 export async function loadRandomImage(fetchImpl, attempts = 6) {
     let lastError = '没有抽到图片';
     for (let attempt = 0; attempt < attempts; attempt += 1) {
@@ -87,6 +113,21 @@ html[data-browse-size="original"] .public-browse .image-wrapper img{width:auto;h
 #home-browse-link{position:fixed;z-index:40;display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:12px;border:1px solid rgb(52,52,58);background:rgba(30,30,30,.5);color:#d4d4d8;text-decoration:none}
 #home-browse-link svg{width:18px;height:18px}
 html:not(.dark) #home-browse-link{background:rgba(255,255,255,.78);color:#3f3f46;border-color:rgba(0,0,0,.12)}
+html[data-library="1"] #app{display:none !important}
+#library-page{position:fixed;inset:0;z-index:80;overflow:auto;background:#0a0a0a;color:#e8e8e8;padding:28px 32px 48px}
+#library-page header{display:flex;align-items:center;justify-content:space-between;gap:16px;max-width:980px;margin:0 auto 28px}
+#library-page .library-home{color:#f5f5f5;text-decoration:none;font-size:18px;font-weight:650}
+#library-page h1{max-width:980px;margin:0 auto 18px;font-size:15px;font-weight:500;color:#9a9a9a}
+.library-grid{max-width:980px;margin:0 auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:16px}
+.library-folder{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:132px;padding:18px 12px;border-radius:16px;background:#161616;border:1px solid #2a2a2a;color:#d4d4d4;text-decoration:none}
+.library-folder:hover{background:#1c1c1c;border-color:#3f3f3f}
+.library-folder svg{width:40px;height:40px;color:#8d8d8d}
+.library-folder span{font-size:13px;line-height:1.35;text-align:center;word-break:break-all}
+.library-status{max-width:980px;margin:0 auto;color:#9a9a9a;font-size:14px}
+html:not(.dark) #library-page{background:#f6f6f6;color:#1d2129}
+html:not(.dark) #library-page .library-home{color:#1d2129}
+html:not(.dark) .library-folder{background:#fff;border-color:#e6e6e6;color:#333}
+html:not(.dark) .library-folder svg{color:#666}
 #browse-random-layer[hidden]{display:none !important}
 #browse-random-layer{position:fixed;inset:0;z-index:1400;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(0,0,0,.82);padding:24px}
 #browse-random-layer img{max-width:min(92vw,1200px);max-height:72vh;width:auto;height:auto;image-rendering:auto}
@@ -222,12 +263,12 @@ function mountHomeLink() {
     if (!link) {
         link = document.createElement('a');
         link.id = 'home-browse-link';
-        link.href = '/browse/';
-        link.title = '浏览图片';
-        link.setAttribute('aria-label', '浏览图片');
+        link.title = '浏览公开文件夹';
+        link.setAttribute('aria-label', '浏览公开文件夹');
         link.innerHTML = HOME_ICON;
         document.body.appendChild(link);
     }
+    link.href = '/library/';
     const box = anchor.getBoundingClientRect();
     const size = 40;
     let left = box.left - size - 8;
@@ -414,7 +455,71 @@ function start() {
     schedule();
 }
 
+const FOLDER_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v8A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5v-10z"></path></svg>';
+
+function closeLibrary() {
+    document.getElementById('library-page')?.remove();
+    document.documentElement.removeAttribute('data-library');
+}
+
+async function mountLibrary() {
+    ensureStyle();
+    document.documentElement.dataset.library = '1';
+    let page = document.getElementById('library-page');
+    if (!page) {
+        page = document.createElement('div');
+        page.id = 'library-page';
+        page.innerHTML = '<header><a class="library-home" href="/">Cycas ImgHub</a></header><h1>公开文件夹</h1><div class="library-grid"></div>';
+        const randomButton = makeToggle('随机', '从全站随机看一张图片', false, () => { drawRandom(); });
+        randomButton.id = 'library-random-button';
+        page.querySelector('header').appendChild(randomButton);
+        document.body.appendChild(page);
+    }
+    const grid = page.querySelector('.library-grid');
+    if (grid.dataset.loaded === '1') return;
+    grid.dataset.loaded = '1';
+    grid.classList.add('library-status');
+    grid.textContent = '正在读取公开文件夹';
+    try {
+        const response = await fetch('/api/public/list?dir=&count=1');
+        let data = {};
+        try {
+            data = await response.json();
+        } catch {
+            data = {};
+        }
+        if (!Array.isArray(data.allowedDirs)) throw new Error('missing folders');
+        const folders = publicFolders(data.allowedDirs);
+        grid.classList.remove('library-status');
+        grid.replaceChildren();
+        if (!folders.length) {
+            grid.classList.add('library-status');
+            grid.textContent = '还没有公开的文件夹';
+            return;
+        }
+        for (const folder of folders) {
+            const link = document.createElement('a');
+            link.className = 'library-folder';
+            link.href = folder.href;
+            link.innerHTML = FOLDER_ICON + '<span></span>';
+            link.querySelector('span').textContent = folder.name;
+            grid.appendChild(link);
+        }
+    } catch {
+        grid.classList.add('library-status');
+        grid.textContent = '公开文件夹没有读到';
+        grid.dataset.loaded = '0';
+    }
+}
+
 function syncRoute() {
+    if (isLibraryPath(location.pathname)) {
+        stop();
+        document.getElementById('home-browse-link')?.remove();
+        mountLibrary();
+        return;
+    }
+    closeLibrary();
     if (onBrowse()) start();
     else {
         stop();

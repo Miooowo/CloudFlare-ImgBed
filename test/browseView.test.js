@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { browseFileName, readBrowseFlag, isPackageLimitError, isBrowseRoot, isHomePath, loadRandomImage } from '../frontend-dist/js/browse-view.js';
+import { browseFileName, readBrowseFlag, isPackageLimitError, isBrowseRoot, isHomePath, isLibraryPath, publicFolders, loadRandomImage } from '../frontend-dist/js/browse-view.js';
 
 assert.equal(browseFileName('probably_stolen/original/鱼.png'), '鱼.png');
 assert.equal(browseFileName('probably_stolen/original/.22_SR弹药.png'), '.22_SR弹药.png');
@@ -19,6 +19,20 @@ assert.equal(isBrowseRoot('/browse/dst'), false);
 assert.equal(isHomePath('/'), true);
 assert.equal(isHomePath(''), true);
 assert.equal(isHomePath('/browse'), false);
+assert.equal(isLibraryPath('/library'), true);
+assert.equal(isLibraryPath('/library/'), true);
+assert.equal(isLibraryPath('/browse'), false);
+assert.deepEqual(publicFolders(['slay_the_spire_2', ' probably_stolen/ ', '*']), [
+    { name: '全部图片', path: '', href: '/browse/' },
+]);
+assert.deepEqual(publicFolders(['slay_the_spire_2', 'probably_stolen/', 'slay_the_spire_2']), [
+    { name: 'slay_the_spire_2', path: 'slay_the_spire_2', href: '/browse/slay_the_spire_2' },
+    { name: 'probably_stolen', path: 'probably_stolen', href: '/browse/probably_stolen' },
+]);
+assert.deepEqual(publicFolders(null), []);
+assert.deepEqual(publicFolders(['图片/原图']), [
+    { name: '图片/原图', path: '图片/原图', href: '/browse/' + encodeURIComponent('图片') + '/' + encodeURIComponent('原图') },
+]);
 
 function response({ ok = true, type = 'application/json', text = '', json = null, blob = null }) {
     return {
