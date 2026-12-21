@@ -50,6 +50,7 @@ import * as apiManageTagsApply from '../../functions/api/manage/tags/apply.js';
 import * as apiManageTagsAutocomplete from '../../functions/api/manage/tags/autocomplete.js';
 import * as apiManageTagsBatch from '../../functions/api/manage/tags/batch.js';
 import * as apiUserFilesDeleteBatch from '../../functions/api/user/files/delete-batch.js';
+import * as apiUserOauthBindComplete from '../../functions/api/user/oauth/bind-complete.js';
 import * as apiUserOauthUnlink from '../../functions/api/user/oauth/unlink.js';
 import * as apiAuthAdminLogin from '../../functions/api/auth/adminLogin.js';
 import * as apiAuthLogin from '../../functions/api/auth/login.js';
@@ -132,6 +133,7 @@ const routes = [
     { path: '/api/manage/tags/autocomplete', module: apiManageTagsAutocomplete, middlewares: [mw_root, mw_api, mw_api_manage] },
     { path: '/api/manage/tags/batch', module: apiManageTagsBatch, middlewares: [mw_root, mw_api, mw_api_manage] },
     { path: '/api/user/files/delete-batch', module: apiUserFilesDeleteBatch, middlewares: [mw_root, mw_api, mw_api_user] },
+    { path: '/api/user/oauth/bind-complete', module: apiUserOauthBindComplete, middlewares: [mw_root, mw_api, mw_api_user] },
     { path: '/api/user/oauth/unlink', module: apiUserOauthUnlink, middlewares: [mw_root, mw_api, mw_api_user] },
     { path: '/api/auth/adminLogin', module: apiAuthAdminLogin, middlewares: [mw_root, mw_api] },
     { path: '/api/auth/login', module: apiAuthLogin, middlewares: [mw_root, mw_api] },

@@ -15,12 +15,15 @@ import {
     isPathInsideDir,
     normalizeUsername,
     readUserRegistry,
+    toPublicUserInfo,
     writeUserRegistry,
 } from './userSpace.js';
 import { checkAndRecordRegistrationIp, extractClientIp } from './uploadQuota.js';
 
 export const OAUTH_STATE_COOKIE = 'oauth_state';
+export const OAUTH_BIND_COOKIE = 'oauth_bind_pending';
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
+const OAUTH_BIND_TTL_MS = 2 * 60 * 1000;
 
 /**
  * @typedef {import('./userSpace.js').OAuthProviderId} OAuthProviderId
@@ -247,6 +250,93 @@ export async function verifySignedOAuthState(config, cookieValue, stateParam) {
 }
 
 /**
+ * 推导 OAuth 绑定凭证 HMAC 签名密钥
+ * @param {OAuthProviderConfig} config
+ * @returns {Promise<CryptoKey>}
+ */
+async function importBindSigningKey(config) {
+    const material = `imgbed-oauth-bind:${config.id}:${config.clientSecret}`;
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(material));
+    return crypto.subtle.importKey('raw', digest, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+}
+
+/**
+ * 签发短期同源绑定凭证 Cookie 值（用于在 SameSite=Strict 下安全完成绑定）
+ * @param {OAuthProviderConfig} config
+ * @param {{ provider: OAuthProviderId, bindUsername: string, identity: import('./userSpace.js').OAuthIdentity }} payload
+ * @returns {Promise<string>}
+ */
+export async function createSignedOAuthBindToken(config, payload) {
+    const body = JSON.stringify({
+        provider: payload.provider,
+        bindUsername: payload.bindUsername,
+        identity: payload.identity,
+        exp: Date.now() + OAUTH_BIND_TTL_MS,
+    });
+    const encoded = bytesToBase64Url(new TextEncoder().encode(body));
+    const key = await importBindSigningKey(config);
+    const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(encoded)));
+    return `b1.${encoded}.${bytesToBase64Url(sig)}`;
+}
+
+/**
+ * 校验同源绑定凭证 Cookie 签名与有效期
+ * @param {any} env
+ * @param {string | null} cookieValue
+ * @returns {Promise<{ ok: boolean, pending?: { provider: OAuthProviderId, bindUsername: string, identity: import('./userSpace.js').OAuthIdentity, exp: number }, config?: OAuthProviderConfig }>}
+ */
+export async function verifySignedOAuthBindToken(env, cookieValue) {
+    if (!cookieValue) return { ok: false };
+    const parts = String(cookieValue).split('.');
+    if (parts.length !== 3 || parts[0] !== 'b1') return { ok: false };
+    try {
+        const parsed = JSON.parse(new TextDecoder().decode(base64UrlToBytes(parts[1])));
+        const provider = /** @type {OAuthProviderId} */ (parsed?.provider);
+        if (!SUPPORTED_OAUTH_PROVIDERS.includes(provider)) return { ok: false };
+        const config = getOAuthProviderConfig(env, provider);
+        if (!config) return { ok: false };
+        const key = await importBindSigningKey(config);
+        const signature = base64UrlToBytes(parts[2]);
+        const valid = await crypto.subtle.verify(
+            'HMAC',
+            key,
+            /** @type {BufferSource} */ (signature),
+            new TextEncoder().encode(parts[1])
+        );
+        if (!valid) return { ok: false };
+        if (!parsed.exp || Date.now() > Number(parsed.exp)) return { ok: false };
+        if (!parsed.bindUsername || !parsed.identity?.id) return { ok: false };
+        return { ok: true, pending: parsed, config };
+    } catch {
+        return { ok: false };
+    }
+}
+
+/**
+ * 校验并写入第三方账号绑定记录
+ * @param {{ db: any, registry: import('./userSpace.js').UserRegistry, username: string, provider: OAuthProviderId, providerName: string, identity: import('./userSpace.js').OAuthIdentity }} params
+ * @returns {Promise<{ ok: boolean, status?: number, error?: string, user?: import('./userSpace.js').UserRecord }>}
+ */
+async function commitOAuthBind({ db, registry, username, provider, providerName, identity }) {
+    const currentUser = registry.users[username];
+    if (!currentUser || currentUser.enabled === false) {
+        return { ok: false, status: 401, error: '账号不存在或已被禁用' };
+    }
+    const existingOwner = findUserByOAuth(registry, provider, identity.id);
+    if (existingOwner && existingOwner.username !== currentUser.username) {
+        return { ok: false, status: 409, error: `该 ${providerName} 账号已绑定到其他用户` };
+    }
+    currentUser.oauth = {
+        ...(currentUser.oauth || {}),
+        [provider]: identity,
+    };
+    currentUser.updatedAt = Date.now();
+    registry.users[currentUser.username] = currentUser;
+    await writeUserRegistry(db, registry);
+    return { ok: true, user: currentUser };
+}
+
+/**
  * @param {Request} request
  * @param {string} name
  * @returns {string | null}
@@ -263,15 +353,16 @@ function readCookie(request, name) {
  * @param {string} value
  * @param {number} maxAge
  * @param {boolean} secure
+ * @param {'Lax' | 'Strict'} [sameSite='Lax']
  * @returns {string}
  */
-function buildCookie(name, value, maxAge, secure) {
+function buildCookie(name, value, maxAge, secure, sameSite = 'Lax') {
     const parts = [
         `${name}=${value}`,
         `Max-Age=${maxAge}`,
         'Path=/',
         'HttpOnly',
-        'SameSite=Lax',
+        `SameSite=${sameSite}`,
     ];
     if (secure) parts.push('Secure');
     return parts.join('; ');
@@ -549,29 +640,55 @@ export async function handleOAuthCallback(context, provider) {
     };
 
     // 绑定模式：将第三方账号绑定到当前已登录账号
+    // user_session 使用 SameSite=Strict，跨站回调 GET 不会携带；此时签发短期 Strict 凭证交由同源 POST 完成绑定
     if (state.mode === 'bind') {
-        const sessionCheck = await validateSession(env, request, 'user');
-        const currentUsername = normalizeUsername(sessionCheck?.session?.username);
-        if (!sessionCheck?.valid || !currentUsername || currentUsername !== state.bindUsername) {
-            return redirectOAuthError('/user-login', '登录态已失效，请重新登录后再绑定', secure);
+        const bindUsername = normalizeUsername(state.bindUsername);
+        if (!bindUsername) {
+            return redirectOAuthError('/user-login', '绑定参数无效，请重新发起绑定', secure);
         }
-        const currentUser = registry.users[currentUsername];
-        if (!currentUser || currentUser.enabled === false) {
+        const sessionCheck = await validateSession(env, request, 'user');
+        if (sessionCheck?.valid) {
+            const currentUsername = normalizeUsername(sessionCheck?.session?.username);
+            if (!currentUsername || currentUsername !== bindUsername) {
+                return redirectOAuthError('/my-files', '当前登录账号与发起绑定的账号不一致，请重新绑定', secure);
+            }
+            const commit = await commitOAuthBind({
+                db,
+                registry,
+                username: currentUsername,
+                provider,
+                providerName: config.name,
+                identity: identityRecord,
+            });
+            if (!commit.ok) {
+                return redirectOAuthError('/my-files', commit.error || '绑定失败', secure);
+            }
+            const sep = returnTo.includes('?') ? '&' : '?';
+            return redirectWithCookies(`${returnTo}${sep}oauth_ok=${encodeURIComponent(`已成功绑定 ${config.name} 账号`)}`, [clearStateCookie]);
+        }
+
+        const targetUser = registry.users[bindUsername];
+        if (!targetUser || targetUser.enabled === false) {
             return redirectOAuthError('/user-login', '账号不存在或已被禁用', secure);
         }
         const existingOwner = findUserByOAuth(registry, provider, profile.id);
-        if (existingOwner && existingOwner.username !== currentUser.username) {
+        if (existingOwner && existingOwner.username !== bindUsername) {
             return redirectOAuthError('/my-files', `该 ${config.name} 账号已绑定到其他用户`, secure);
         }
-        currentUser.oauth = {
-            ...(currentUser.oauth || {}),
-            [provider]: identityRecord,
-        };
-        currentUser.updatedAt = now;
-        registry.users[currentUser.username] = currentUser;
-        await writeUserRegistry(db, registry);
+        const pendingToken = await createSignedOAuthBindToken(config, {
+            provider,
+            bindUsername,
+            identity: identityRecord,
+        });
+        const pendingCookie = buildCookie(
+            OAUTH_BIND_COOKIE,
+            pendingToken,
+            Math.floor(OAUTH_BIND_TTL_MS / 1000),
+            secure,
+            'Strict'
+        );
         const sep = returnTo.includes('?') ? '&' : '?';
-        return redirectWithCookies(`${returnTo}${sep}oauth_ok=${encodeURIComponent(`已成功绑定 ${config.name} 账号`)}`, [clearStateCookie]);
+        return redirectWithCookies(`${returnTo}${sep}oauth_bind_complete=1`, [clearStateCookie, pendingCookie]);
     }
 
     // 登录模式：已绑定账号直接登录
@@ -685,4 +802,74 @@ export async function handleOAuthCallback(context, provider) {
     const { cookie } = await createSession(env, 'user', newUser.username, { homeDir: newUser.homeDir });
     const sep = returnTo.includes('?') ? '&' : '?';
     return redirectWithCookies(`${returnTo}${sep}oauth_ok=${encodeURIComponent(`已通过 ${config.name} 创建账号：${username}`)}`, [clearStateCookie, cookie]);
+}
+
+/**
+ * 同源完成第三方账号绑定（配合 SameSite=Strict user_session 使用）
+ * POST /api/user/oauth/bind-complete
+ * @param {any} context
+ * @returns {Promise<Response>}
+ */
+export async function handleOAuthBindComplete(context) {
+    const { request, env } = context;
+    const url = new URL(request.url);
+    const secure = url.protocol === 'https:';
+    const clearBindCookie = buildCookie(OAUTH_BIND_COOKIE, '', 0, secure, 'Strict');
+
+    const jsonReply = (payload, status = 200) => new Response(JSON.stringify(payload), {
+        status,
+        headers: {
+            'Content-Type': 'application/json',
+            'Cache-Control': 'no-store',
+            'Set-Cookie': clearBindCookie,
+        },
+    });
+
+    if (request.method !== 'POST') {
+        return new Response(JSON.stringify({ error: 'Method not allowed. Use POST.' }), {
+            status: 405,
+            headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+        });
+    }
+
+    const currentUsername = normalizeUsername(context.data?.user?.username);
+    if (!currentUsername) {
+        return jsonReply({ error: 'User login required' }, 401);
+    }
+
+    const pendingCookie = readCookie(request, OAUTH_BIND_COOKIE);
+    const verified = await verifySignedOAuthBindToken(env, pendingCookie);
+    if (!verified.ok || !verified.pending || !verified.config) {
+        return jsonReply({ error: '绑定凭证已失效，请重新点击绑定' }, 400);
+    }
+
+    if (verified.pending.bindUsername !== currentUsername) {
+        return jsonReply({ error: '当前登录账号与发起绑定的账号不一致，请重新绑定' }, 403);
+    }
+
+    let db;
+    try {
+        db = getDatabase(env);
+    } catch {
+        return jsonReply({ error: '数据库暂不可用，请稍后重试' }, 503);
+    }
+
+    const registry = await readUserRegistry(db);
+    const result = await commitOAuthBind({
+        db,
+        registry,
+        username: currentUsername,
+        provider: verified.pending.provider,
+        providerName: verified.config.name,
+        identity: verified.pending.identity,
+    });
+    if (!result.ok || !result.user) {
+        return jsonReply({ error: result.error || '绑定失败' }, result.status || 400);
+    }
+
+    return jsonReply({
+        success: true,
+        message: `已成功绑定 ${verified.config.name} 账号`,
+        user: toPublicUserInfo(result.user),
+    }, 200);
 }

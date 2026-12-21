@@ -33,6 +33,7 @@ const routes = [
     ['../../functions/api/user/me.js', 'onRequest'],
     ['../../functions/api/user/password.js', 'onRequest'],
     ['../../functions/api/user/oauth/unlink.js', 'onRequest'],
+    ['../../functions/api/user/oauth/bind-complete.js', 'onRequest'],
     ['../../functions/api/user/files.js', 'onRequest'],
     ['../../functions/api/user/files/[[path]].js', 'onRequest'],
     ['../../functions/api/user/files/delete-batch.js', 'onRequest'],

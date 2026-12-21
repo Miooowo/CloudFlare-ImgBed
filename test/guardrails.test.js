@@ -101,6 +101,7 @@ describe('architecture and documentation guardrails', () => {
             && !file.endsWith('/me.js')
             && !file.endsWith('/password.js')
             && !file.endsWith('/oauth/unlink.js')
+            && !file.endsWith('/oauth/bind-complete.js')
         );
         assert.ok(files.length >= 5);
         for (const file of files) {

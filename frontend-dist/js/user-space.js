@@ -3319,7 +3319,7 @@ function mountUserLoginPage() {
     if (oauthErr) {
         params.delete('oauth_error');
         const nextSearch = params.toString();
-        history.replaceState({}, '', `${location.pathname}${nextSearch ? `?${nextSearch}` : ''}`);
+        replaceUrlSilently(`${location.pathname}${nextSearch ? `?${nextSearch}` : ''}`);
     }
     root.innerHTML = `
       <div class="us-login-box us-card">
@@ -3374,7 +3374,6 @@ function mountUserLoginPage() {
             setSyncedFolderUser('');
             syncStoredUploadFolder(data.user.homeDir, data.user.username, true);
             history.pushState({}, '', '/my-files');
-            syncRoute();
         } catch {
             errEl.textContent = '网络请求失败，请稍后重试';
         }
@@ -3451,7 +3450,7 @@ async function mountUserRegisterPage() {
     if (oauthRegErr) {
         regParams.delete('oauth_error');
         const nextSearch = regParams.toString();
-        history.replaceState({}, '', `${location.pathname}${nextSearch ? `?${nextSearch}` : ''}`);
+        replaceUrlSilently(`${location.pathname}${nextSearch ? `?${nextSearch}` : ''}`);
     }
 
     const inviteInput = /** @type {HTMLInputElement} */ (root.querySelector('#us-reg-invite'));
@@ -3497,7 +3496,6 @@ async function mountUserRegisterPage() {
             syncStoredUploadFolder(data.user.homeDir, data.user.username, true);
             showToast(`注册成功！已分配专属目录：${data.user.homeDir}`, 'ok');
             history.pushState({}, '', '/my-files');
-            syncRoute();
         } catch {
             errEl.textContent = '网络请求失败，请稍后重试';
         }
@@ -3509,19 +3507,20 @@ async function mountMyFilesPage() {
     root.innerHTML = '<div class="us-shell"><p class="us-hint">正在加载用户信息...</p></div>';
 
     const urlParams = new URLSearchParams(location.search);
-    const oauthOk = urlParams.get('oauth_ok') || '';
-    const oauthErr = urlParams.get('oauth_error') || '';
-    if (oauthOk || oauthErr) {
+    let oauthOk = urlParams.get('oauth_ok') || '';
+    let oauthErr = urlParams.get('oauth_error') || '';
+    const oauthBindComplete = urlParams.get('oauth_bind_complete') === '1';
+    if (oauthOk || oauthErr || oauthBindComplete) {
         urlParams.delete('oauth_ok');
         urlParams.delete('oauth_error');
+        urlParams.delete('oauth_bind_complete');
         const nextSearch = urlParams.toString();
-        history.replaceState({}, '', `${location.pathname}${nextSearch ? `?${nextSearch}` : ''}`);
+        replaceUrlSilently(`${location.pathname}${nextSearch ? `?${nextSearch}` : ''}`);
     }
 
     const meRes = await fetch('/api/user/me', { credentials: 'same-origin' });
     if (meRes.status === 401) {
         history.replaceState({}, '', '/user-login');
-        mountUserLoginPage();
         return;
     }
     const meData = await meRes.json();
@@ -3529,6 +3528,30 @@ async function mountMyFilesPage() {
     let currentQuota = meData.uploadQuota || null;
     cachedQuota = currentQuota;
     cachedSession = { valid: true, authType: 'user', user };
+
+    if (oauthBindComplete) {
+        try {
+            const bindRes = await fetch('/api/user/oauth/bind-complete', {
+                method: 'POST',
+                credentials: 'same-origin',
+            });
+            const bindData = await bindRes.json().catch(() => ({}));
+            if (bindRes.ok && bindData?.user) {
+                user = bindData.user;
+                cachedSession = { valid: true, authType: 'user', user };
+                oauthOk = bindData.message || '已成功绑定第三方账号';
+            } else {
+                oauthErr = bindData?.error || '绑定失败，请重试';
+            }
+        } catch {
+            oauthErr = '绑定请求失败，请稍后重试';
+        }
+    }
+
+    if (oauthOk) {
+        setSyncedFolderUser('');
+        syncStoredUploadFolder(user.homeDir, user.username, true);
+    }
     let currentDir = user.homeDir;
     let searchKeyword = '';
     let fileTypeFilter = '';
@@ -4494,7 +4517,6 @@ async function mountMyFilesPage() {
         cachedSession = null;
         clearUserUploadFolderOnLogout(user.homeDir);
         history.pushState({}, '', '/');
-        syncRoute();
     });
 
     root.querySelector('#us-upload-input')?.addEventListener('change', async (e) => {
@@ -4881,19 +4903,42 @@ function syncRoute() {
     scheduleHomeFallbackCheck();
 }
 
+/** @type {typeof history.replaceState | null} */
+let rawReplaceState = null;
+
+/**
+ * 静默更新当前 URL（例如清理一次性查询参数），不触发路由重挂载
+ * @param {string} url
+ */
+function replaceUrlSilently(url) {
+    if (typeof history === 'undefined') return;
+    if (rawReplaceState) {
+        rawReplaceState.call(history, history.state, '', url);
+    } else {
+        history.replaceState(history.state, '', url);
+    }
+}
+
 function boot() {
     installErrorCapture();
     installUploadInterceptor();
     const push = history.pushState;
     history.pushState = function () {
+        const prevPath = location.pathname;
         const result = push.apply(this, arguments);
-        syncRoute();
+        if (location.pathname !== prevPath) {
+            syncRoute();
+        }
         return result;
     };
     const replace = history.replaceState;
+    rawReplaceState = replace;
     history.replaceState = function () {
+        const prevPath = location.pathname;
         const result = replace.apply(this, arguments);
-        syncRoute();
+        if (location.pathname !== prevPath) {
+            syncRoute();
+        }
         return result;
     };
     window.addEventListener('popstate', syncRoute);
