@@ -328,6 +328,48 @@ export function formatLinkByMode(url, fileName, mode = 'url') {
 }
 
 /**
+ * 拆分完整文件路径为锁定目录前缀、文件名主体与扩展名
+ * @param {string} fileId
+ * @returns {{ dirPrefix: string, fileName: string, stem: string, ext: string }}
+ */
+export function splitRenameTarget(fileId) {
+    const clean = String(fileId || '').replace(/\\/g, '/').replace(/^\/+/, '');
+    const slashIdx = clean.lastIndexOf('/');
+    const dirPrefix = slashIdx >= 0 ? clean.slice(0, slashIdx + 1) : '';
+    const fileName = slashIdx >= 0 ? clean.slice(slashIdx + 1) : clean;
+    const dotIdx = fileName.lastIndexOf('.');
+    if (dotIdx > 0 && dotIdx < fileName.length - 1) {
+        return {
+            dirPrefix,
+            fileName,
+            stem: fileName.slice(0, dotIdx),
+            ext: fileName.slice(dotIdx),
+        };
+    }
+    return {
+        dirPrefix,
+        fileName,
+        stem: fileName,
+        ext: '',
+    };
+}
+
+/**
+ * 校验重命名输入的文件名（不含目录分隔符与路径穿越）
+ * @param {string} rawName
+ * @returns {string | null}
+ */
+export function validateRenameFilename(rawName) {
+    const name = String(rawName || '').trim();
+    if (!name) return '文件名不能为空';
+    if (name.includes('/') || name.includes('\\')) return '文件名不能包含 / 或 \\';
+    if (name.includes('\0')) return '文件名包含非法字符';
+    if (name === '.' || name === '..' || name.includes('..')) return '文件名不能包含 ..';
+    if (name.length > 180) return '文件名过长（最多 180 个字符）';
+    return null;
+}
+
+/**
  * 判断是否应当把主页上传目录自动切换到当前登录用户的专属目录
  * @param {{ currentValue?: string, homeDir?: string, defaultUploadFolder?: string, alreadySyncedForUser?: boolean }} [opts]
  * @returns {boolean}
@@ -1417,6 +1459,318 @@ html.dark .us-bind-row {
     grid-template-columns: repeat(2, 1fr);
   }
 }
+.us-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2200;
+  background: rgba(10, 12, 18, 0.62);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.us-modal-panel {
+  width: min(460px, 100%);
+  border-radius: 16px;
+  border: 1px solid var(--glass-border, #d8dce3);
+  background: var(--el-bg-color, rgba(255, 255, 255, 0.94));
+  color: var(--el-text-color-primary, #1d2129);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+html.dark .us-modal-panel {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(20, 21, 26, 0.96);
+  color: #f4f4f5;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+.us-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--el-border-color-lighter, #e5e6eb);
+}
+html.dark .us-modal-header {
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+.us-modal-head-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.us-modal-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: color-mix(in srgb, var(--primary-color, #2563eb) 14%, transparent);
+  color: var(--primary-color, #2563eb);
+}
+html.dark .us-modal-icon {
+  background: color-mix(in srgb, var(--primary-color, #4a5d9b) 24%, transparent);
+  color: #93a8f8;
+}
+.us-modal-icon.is-danger {
+  background: rgba(220, 38, 38, 0.12);
+  color: #dc2626;
+}
+html.dark .us-modal-icon.is-danger {
+  background: rgba(248, 113, 113, 0.16);
+  color: #f87171;
+}
+.us-modal-icon svg {
+  width: 16px;
+  height: 16px;
+}
+.us-modal-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.us-modal-subtitle {
+  font-size: 12px;
+  color: var(--el-text-color-secondary, #59636e);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html.dark .us-modal-subtitle {
+  color: var(--el-text-color-secondary, #a1a1aa);
+}
+.us-modal-close {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--el-text-color-secondary, #59636e);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  line-height: 1;
+}
+.us-modal-close:hover {
+  background: rgba(128, 128, 128, 0.14);
+  color: var(--el-text-color-primary, #1d2129);
+}
+html.dark .us-modal-close:hover {
+  color: #fafafa;
+}
+.us-modal-body {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.us-modal-preview {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--el-border-color-lighter, #e5e6eb);
+  background: var(--el-fill-color-lighter, #f7f8fa);
+}
+html.dark .us-modal-preview {
+  border-color: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+}
+.us-modal-thumb {
+  width: 46px;
+  height: 38px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: rgba(128, 128, 128, 0.14);
+}
+.us-modal-thumb-fallback {
+  width: 46px;
+  height: 38px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 600;
+  flex-shrink: 0;
+  background: color-mix(in srgb, var(--primary-color, #2563eb) 14%, transparent);
+  color: var(--primary-color, #2563eb);
+}
+html.dark .us-modal-thumb-fallback {
+  color: #a5b4fc;
+}
+.us-modal-mode-toggle {
+  display: inline-flex;
+  border-radius: 8px;
+  border: 1px solid var(--glass-border, #d8dce3);
+  overflow: hidden;
+}
+html.dark .us-modal-mode-toggle {
+  border-color: rgba(255, 255, 255, 0.12);
+}
+.us-modal-mode-toggle button {
+  padding: 4px 9px;
+  border: 0;
+  font-size: 11px;
+  background: transparent;
+  color: var(--el-text-color-secondary, #59636e);
+  cursor: pointer;
+}
+html.dark .us-modal-mode-toggle button {
+  color: var(--el-text-color-secondary, #a1a1aa);
+}
+.us-modal-mode-toggle button.is-active {
+  background: var(--primary-color, #2563eb);
+  color: #fff;
+  font-weight: 500;
+}
+html.dark .us-modal-mode-toggle button.is-active {
+  background: var(--primary-color, #4a5d9b);
+}
+.us-modal-input-group {
+  display: flex;
+  align-items: stretch;
+  border-radius: 10px;
+  border: 1px solid var(--glass-border, #d8dce3);
+  background: var(--el-fill-color-lighter, #ffffff);
+  overflow: hidden;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+html.dark .us-modal-input-group {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.25);
+}
+.us-modal-input-group:focus-within {
+  border-color: var(--primary-color, #2563eb);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color, #2563eb) 22%, transparent);
+}
+html.dark .us-modal-input-group:focus-within {
+  border-color: var(--primary-color-accent, #6f82c2);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color-accent, #6f82c2) 25%, transparent);
+}
+.us-modal-affix {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 10px;
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--el-text-color-secondary, #59636e);
+  background: rgba(128, 128, 128, 0.1);
+  border-right: 1px solid var(--el-border-color-lighter, #e5e6eb);
+  max-width: 44%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: none;
+}
+.us-modal-affix.is-suffix {
+  border-right: 0;
+  border-left: 1px solid var(--el-border-color-lighter, #e5e6eb);
+  flex-shrink: 0;
+}
+html.dark .us-modal-affix {
+  color: #a1a1aa;
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+.us-modal-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--el-text-color-primary, #1d2129);
+  padding: 9px 11px;
+  font-size: 13px;
+}
+html.dark .us-modal-input {
+  color: #fafafa;
+}
+.us-modal-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+.us-modal-path-preview {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--el-text-color-secondary, #59636e);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html.dark .us-modal-path-preview {
+  color: #a1a1aa;
+}
+.us-modal-status {
+  flex-shrink: 0;
+  font-weight: 500;
+  color: var(--el-text-color-secondary, #59636e);
+}
+.us-modal-status.is-ok {
+  color: #16a34a;
+}
+html.dark .us-modal-status.is-ok {
+  color: #4ade80;
+}
+.us-modal-status.is-err {
+  color: #dc2626;
+}
+html.dark .us-modal-status.is-err {
+  color: #f87171;
+}
+.us-modal-dir-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.us-modal-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  border: 1px solid var(--el-border-color-lighter, #e5e6eb);
+  background: rgba(128, 128, 128, 0.08);
+  color: var(--el-text-color-regular, #4e5969);
+  cursor: pointer;
+}
+html.dark .us-modal-chip {
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #d4d4d8;
+}
+.us-modal-chip:hover {
+  border-color: var(--primary-color, #2563eb);
+  color: var(--primary-color, #2563eb);
+}
+.us-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--el-border-color-lighter, #e5e6eb);
+  background: rgba(128, 128, 128, 0.04);
+}
+html.dark .us-modal-footer {
+  border-top-color: rgba(255, 255, 255, 0.08);
+  background: rgba(0, 0, 0, 0.18);
+}
+.us-modal-btn-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 `;
     document.head.appendChild(style);
 }
@@ -1975,6 +2329,587 @@ function formatFileSize(meta) {
     if (!Number.isFinite(mb) || mb <= 0) return '-';
     if (mb < 1) return `${Math.max(1, Math.round(mb * 1024))} KB`;
     return `${mb.toFixed(2)} MB`;
+}
+
+const US_DIALOG_ICONS = {
+    edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>',
+    folderMove: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"></path><polyline points="12 11 15 14 12 17"></polyline><line x1="9" y1="14" x2="15" y2="14"></line></svg>',
+    danger: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>',
+    key: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="5.5"></circle><path d="M21 2l-9.6 9.6"></path><path d="M15.5 7.5l3 3L22 7l-3-3"></path></svg>',
+};
+
+/**
+ * 创建统一风格的毛玻璃弹窗框架
+ * @param {{ title: string, subtitle?: string, icon?: string, danger?: boolean, onClose: () => void }} opts
+ */
+function createThemeModalShell(opts) {
+    ensureStyle();
+    const backdrop = document.createElement('div');
+    backdrop.className = 'us-modal-backdrop';
+
+    const panel = document.createElement('div');
+    panel.className = 'us-modal-panel';
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-modal', 'true');
+
+    const header = document.createElement('div');
+    header.className = 'us-modal-header';
+
+    const headLeft = document.createElement('div');
+    headLeft.className = 'us-modal-head-left';
+
+    const iconWrap = document.createElement('div');
+    iconWrap.className = `us-modal-icon${opts.danger ? ' is-danger' : ''}`;
+    iconWrap.innerHTML = opts.icon || US_DIALOG_ICONS.edit;
+
+    const headText = document.createElement('div');
+    headText.style.minWidth = '0';
+    const titleEl = document.createElement('div');
+    titleEl.className = 'us-modal-title';
+    titleEl.textContent = opts.title;
+    headText.appendChild(titleEl);
+    if (opts.subtitle) {
+        const subEl = document.createElement('div');
+        subEl.className = 'us-modal-subtitle';
+        subEl.textContent = opts.subtitle;
+        headText.appendChild(subEl);
+    }
+    headLeft.append(iconWrap, headText);
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'us-modal-close';
+    closeBtn.setAttribute('aria-label', '关闭');
+    closeBtn.textContent = '×';
+    header.append(headLeft, closeBtn);
+
+    const body = document.createElement('div');
+    body.className = 'us-modal-body';
+
+    const footer = document.createElement('div');
+    footer.className = 'us-modal-footer';
+
+    const footerHint = document.createElement('span');
+    footerHint.className = 'us-hint';
+    footerHint.textContent = 'Enter 确认 · Esc 取消';
+
+    const footerBtns = document.createElement('div');
+    footerBtns.className = 'us-row';
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'us-btn';
+    cancelBtn.textContent = '取消';
+
+    const confirmBtn = document.createElement('button');
+    confirmBtn.type = 'button';
+    confirmBtn.className = opts.danger ? 'us-btn us-btn-danger' : 'us-btn us-btn-primary';
+    confirmBtn.textContent = '确认';
+
+    footerBtns.append(cancelBtn, confirmBtn);
+    footer.append(footerHint, footerBtns);
+
+    panel.append(header, body, footer);
+    backdrop.appendChild(panel);
+
+    let closed = false;
+    const onKey = (e) => {
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            cleanup();
+            opts.onClose();
+        }
+    };
+    const cleanup = () => {
+        if (closed) return;
+        closed = true;
+        document.removeEventListener('keydown', onKey);
+        backdrop.remove();
+    };
+    closeBtn.addEventListener('click', () => {
+        cleanup();
+        opts.onClose();
+    });
+    cancelBtn.addEventListener('click', () => {
+        cleanup();
+        opts.onClose();
+    });
+    backdrop.addEventListener('click', (e) => {
+        if (e.target === backdrop) {
+            cleanup();
+            opts.onClose();
+        }
+    });
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(backdrop);
+
+    return { backdrop, panel, header, body, footer, footerHint, cancelBtn, confirmBtn, cleanup };
+}
+
+/**
+ * 主题化重命名弹窗（锁定目录前缀，默认锁定扩展名，可切换含扩展名编辑）
+ * @param {{ fileId: string, fileName?: string, fileType?: string, sizeLabel?: string, thumbUrl?: string }} opts
+ * @returns {Promise<string | null>}
+ */
+function openRenameDialog(opts) {
+    const parts = splitRenameTarget(opts.fileId);
+    const hasExt = Boolean(parts.ext);
+    let mode = hasExt ? 'stem' : 'full';
+
+    return new Promise((resolve) => {
+        let resolved = false;
+        const finish = (val) => {
+            if (resolved) return;
+            resolved = true;
+            shell.cleanup();
+            resolve(val);
+        };
+
+        const shell = createThemeModalShell({
+            title: '重命名文件',
+            subtitle: `原文件：${opts.fileName || parts.fileName}${opts.sizeLabel ? ` · ${opts.sizeLabel}` : ''}`,
+            icon: US_DIALOG_ICONS.edit,
+            onClose: () => finish(null),
+        });
+        shell.confirmBtn.textContent = '确认重命名';
+
+        // 缩略图与当前路径预览卡片
+        const previewCard = document.createElement('div');
+        previewCard.className = 'us-modal-preview';
+        if (opts.thumbUrl) {
+            const img = document.createElement('img');
+            img.className = 'us-modal-thumb';
+            img.src = opts.thumbUrl;
+            img.alt = opts.fileName || parts.fileName;
+            previewCard.appendChild(img);
+        } else {
+            const fb = document.createElement('div');
+            fb.className = 'us-modal-thumb-fallback';
+            fb.textContent = (parts.ext.replace(/^\./, '') || String(opts.fileType || '').split('/')[1] || 'FILE').slice(0, 4).toUpperCase();
+            previewCard.appendChild(fb);
+        }
+        const previewText = document.createElement('div');
+        previewText.style.minWidth = '0';
+        previewText.style.flex = '1';
+        const previewMain = document.createElement('div');
+        previewMain.style.fontSize = '12px';
+        previewMain.style.fontWeight = '600';
+        previewMain.style.overflow = 'hidden';
+        previewMain.style.textOverflow = 'ellipsis';
+        previewMain.style.whiteSpace = 'nowrap';
+        previewMain.textContent = opts.fileId;
+        const previewSub = document.createElement('div');
+        previewSub.className = 'us-hint';
+        previewSub.textContent = '所在目录已锁定在你的专属空间内';
+        previewText.append(previewMain, previewSub);
+        previewCard.appendChild(previewText);
+        shell.body.appendChild(previewCard);
+
+        // 标签与「仅改文件名 / 含扩展名」切换
+        const labelRow = document.createElement('div');
+        labelRow.className = 'us-modal-meta-row';
+        const label = document.createElement('label');
+        label.style.fontWeight = '500';
+        label.textContent = '新文件名';
+        labelRow.appendChild(label);
+
+        let stemBtn = null;
+        let fullBtn = null;
+        if (hasExt) {
+            const toggle = document.createElement('div');
+            toggle.className = 'us-modal-mode-toggle';
+            stemBtn = document.createElement('button');
+            stemBtn.type = 'button';
+            stemBtn.textContent = '仅改文件名';
+            stemBtn.className = 'is-active';
+            fullBtn = document.createElement('button');
+            fullBtn.type = 'button';
+            fullBtn.textContent = '含扩展名';
+            toggle.append(stemBtn, fullBtn);
+            labelRow.appendChild(toggle);
+        }
+        shell.body.appendChild(labelRow);
+
+        const group = document.createElement('div');
+        group.className = 'us-modal-input-group';
+        if (parts.dirPrefix) {
+            const prefix = document.createElement('span');
+            prefix.className = 'us-modal-affix';
+            prefix.title = parts.dirPrefix;
+            prefix.textContent = parts.dirPrefix;
+            group.appendChild(prefix);
+        }
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'us-modal-input';
+        input.value = mode === 'stem' ? parts.stem : parts.fileName;
+        input.placeholder = '输入新的文件名';
+        input.autocomplete = 'off';
+        input.spellcheck = false;
+        group.appendChild(input);
+
+        const extBadge = document.createElement('span');
+        extBadge.className = 'us-modal-affix is-suffix';
+        extBadge.textContent = parts.ext;
+        extBadge.style.display = mode === 'stem' ? '' : 'none';
+        group.appendChild(extBadge);
+        shell.body.appendChild(group);
+
+        const metaRow = document.createElement('div');
+        metaRow.className = 'us-modal-meta-row';
+        const pathPreview = document.createElement('span');
+        pathPreview.className = 'us-modal-path-preview';
+        const statusEl = document.createElement('span');
+        statusEl.className = 'us-modal-status';
+        metaRow.append(pathPreview, statusEl);
+        shell.body.appendChild(metaRow);
+
+        const computeNext = () => {
+            const raw = input.value.trim();
+            if (!raw) return '';
+            return mode === 'stem' ? `${raw}${parts.ext}` : raw;
+        };
+
+        const syncState = () => {
+            const raw = input.value.trim();
+            const nextFile = computeNext();
+            const fullNext = nextFile ? `${parts.dirPrefix}${nextFile}` : '';
+            pathPreview.textContent = fullNext ? `预览：${fullNext}` : `预览：${parts.dirPrefix}...`;
+
+            const err = validateRenameFilename(raw);
+            if (err) {
+                statusEl.textContent = err;
+                statusEl.className = 'us-modal-status is-err';
+                shell.confirmBtn.disabled = true;
+                shell.confirmBtn.classList.add('us-modal-btn-disabled');
+                return null;
+            }
+            if (nextFile === parts.fileName) {
+                statusEl.textContent = '未修改';
+                statusEl.className = 'us-modal-status';
+                shell.confirmBtn.disabled = true;
+                shell.confirmBtn.classList.add('us-modal-btn-disabled');
+                return null;
+            }
+            statusEl.textContent = '可保存';
+            statusEl.className = 'us-modal-status is-ok';
+            shell.confirmBtn.disabled = false;
+            shell.confirmBtn.classList.remove('us-modal-btn-disabled');
+            return fullNext;
+        };
+
+        if (stemBtn && fullBtn) {
+            stemBtn.addEventListener('click', () => {
+                if (mode === 'stem') return;
+                mode = 'stem';
+                stemBtn.classList.add('is-active');
+                fullBtn.classList.remove('is-active');
+                extBadge.style.display = '';
+                const cur = input.value.trim();
+                if (cur.toLowerCase().endsWith(parts.ext.toLowerCase())) {
+                    input.value = cur.slice(0, -parts.ext.length);
+                }
+                syncState();
+                input.focus();
+            });
+            fullBtn.addEventListener('click', () => {
+                if (mode === 'full') return;
+                mode = 'full';
+                fullBtn.classList.add('is-active');
+                stemBtn.classList.remove('is-active');
+                extBadge.style.display = 'none';
+                const cur = input.value.trim();
+                if (cur && !cur.includes('.')) {
+                    input.value = `${cur}${parts.ext}`;
+                }
+                syncState();
+                input.focus();
+            });
+        }
+
+        const submit = () => {
+            const nextFull = syncState();
+            if (nextFull) finish(nextFull);
+        };
+        input.addEventListener('input', syncState);
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                submit();
+            }
+        });
+        shell.confirmBtn.addEventListener('click', submit);
+
+        syncState();
+        window.setTimeout(() => {
+            input.focus();
+            input.select();
+        }, 0);
+    });
+}
+
+/**
+ * 主题化移动文件/批量移动弹窗（锁定 homeDir 前缀，提供目录快捷标签）
+ * @param {{ title: string, subtitle?: string, homeDir: string, currentDir: string, suggestions?: string[] }} opts
+ * @returns {Promise<string | null>}
+ */
+function openMoveDialog(opts) {
+    const cleanHome = String(opts.homeDir || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    const cleanCur = String(opts.currentDir || cleanHome).replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    const initialSub = cleanCur.startsWith(`${cleanHome}/`) ? cleanCur.slice(cleanHome.length + 1) : '';
+
+    return new Promise((resolve) => {
+        let resolved = false;
+        const finish = (val) => {
+            if (resolved) return;
+            resolved = true;
+            shell.cleanup();
+            resolve(val);
+        };
+
+        const shell = createThemeModalShell({
+            title: opts.title,
+            subtitle: opts.subtitle || `目标目录必须留在 ${cleanHome} 内`,
+            icon: US_DIALOG_ICONS.folderMove,
+            onClose: () => finish(null),
+        });
+        shell.confirmBtn.textContent = '确认移动';
+
+        const label = document.createElement('label');
+        label.style.fontSize = '12px';
+        label.style.fontWeight = '500';
+        label.textContent = '目标子目录（留空表示根目录）';
+        shell.body.appendChild(label);
+
+        const group = document.createElement('div');
+        group.className = 'us-modal-input-group';
+        const prefix = document.createElement('span');
+        prefix.className = 'us-modal-affix';
+        prefix.textContent = `${cleanHome}/`;
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'us-modal-input';
+        input.value = initialSub;
+        input.placeholder = '例如：photos/2026（可新建目录）';
+        input.autocomplete = 'off';
+        input.spellcheck = false;
+        group.append(prefix, input);
+        shell.body.appendChild(group);
+
+        const chipSet = new Set(['']);
+        for (const s of (opts.suggestions || [])) {
+            const cleaned = String(s || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+            if (cleaned.startsWith(`${cleanHome}/`)) chipSet.add(cleaned.slice(cleanHome.length + 1));
+            else if (cleaned && cleaned !== cleanHome) chipSet.add(cleaned);
+        }
+        const chipsWrap = document.createElement('div');
+        chipsWrap.className = 'us-modal-dir-chips';
+        for (const sub of chipSet) {
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'us-modal-chip';
+            chip.textContent = sub ? `📁 ${sub}` : '📁 根目录';
+            chip.addEventListener('click', () => {
+                input.value = sub;
+                syncState();
+                input.focus();
+            });
+            chipsWrap.appendChild(chip);
+        }
+        shell.body.appendChild(chipsWrap);
+
+        const metaRow = document.createElement('div');
+        metaRow.className = 'us-modal-meta-row';
+        const pathPreview = document.createElement('span');
+        pathPreview.className = 'us-modal-path-preview';
+        const statusEl = document.createElement('span');
+        statusEl.className = 'us-modal-status';
+        metaRow.append(pathPreview, statusEl);
+        shell.body.appendChild(metaRow);
+
+        const syncState = () => {
+            const raw = input.value.trim();
+            if (raw.includes('..') || raw.includes('\\') || raw.includes('\0')) {
+                statusEl.textContent = '非法路径';
+                statusEl.className = 'us-modal-status is-err';
+                pathPreview.textContent = `预览：${cleanHome}/...`;
+                shell.confirmBtn.disabled = true;
+                shell.confirmBtn.classList.add('us-modal-btn-disabled');
+                return null;
+            }
+            const dist = resolveUserTargetFolder(cleanHome, raw);
+            pathPreview.textContent = `预览：${dist}`;
+            statusEl.textContent = '可移动';
+            statusEl.className = 'us-modal-status is-ok';
+            shell.confirmBtn.disabled = false;
+            shell.confirmBtn.classList.remove('us-modal-btn-disabled');
+            return dist;
+        };
+
+        const submit = () => {
+            const dist = syncState();
+            if (dist) finish(dist);
+        };
+        input.addEventListener('input', syncState);
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                submit();
+            }
+        });
+        shell.confirmBtn.addEventListener('click', submit);
+
+        syncState();
+        window.setTimeout(() => {
+            input.focus();
+            input.select();
+        }, 0);
+    });
+}
+
+/**
+ * 主题化确认弹窗（删除 / 解绑等危险或重要操作）
+ * @param {{ title: string, message: string, detail?: string, confirmText?: string, danger?: boolean }} opts
+ * @returns {Promise<boolean>}
+ */
+function openConfirmDialog(opts) {
+    return new Promise((resolve) => {
+        let resolved = false;
+        const finish = (ok) => {
+            if (resolved) return;
+            resolved = true;
+            shell.cleanup();
+            resolve(ok);
+        };
+        const shell = createThemeModalShell({
+            title: opts.title,
+            icon: opts.danger ? US_DIALOG_ICONS.danger : US_DIALOG_ICONS.edit,
+            danger: Boolean(opts.danger),
+            onClose: () => finish(false),
+        });
+        shell.confirmBtn.textContent = opts.confirmText || '确认';
+
+        const msg = document.createElement('div');
+        msg.style.fontSize = '13px';
+        msg.style.lineHeight = '1.6';
+        msg.textContent = opts.message;
+        shell.body.appendChild(msg);
+
+        if (opts.detail) {
+            const detail = document.createElement('div');
+            detail.className = 'us-modal-preview';
+            detail.style.fontSize = '12px';
+            detail.style.fontFamily = 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+            detail.style.wordBreak = 'break-all';
+            detail.textContent = opts.detail;
+            shell.body.appendChild(detail);
+        }
+
+        const onEnter = (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                document.removeEventListener('keydown', onEnter);
+                finish(true);
+            }
+        };
+        document.addEventListener('keydown', onEnter);
+        shell.confirmBtn.addEventListener('click', () => {
+            document.removeEventListener('keydown', onEnter);
+            finish(true);
+        });
+        const origCleanup = shell.cleanup;
+        shell.cleanup = () => {
+            document.removeEventListener('keydown', onEnter);
+            origCleanup();
+        };
+        window.setTimeout(() => shell.confirmBtn.focus(), 0);
+    });
+}
+
+/**
+ * 主题化通用输入弹窗（管理员调拉新 / 改密）
+ * @param {{ title: string, subtitle?: string, label: string, type?: string, value?: string, placeholder?: string, confirmText?: string, validate?: (val: string) => string | null, hint?: (val: string) => string }} opts
+ * @returns {Promise<string | null>}
+ */
+function openInputDialog(opts) {
+    return new Promise((resolve) => {
+        let resolved = false;
+        const finish = (val) => {
+            if (resolved) return;
+            resolved = true;
+            shell.cleanup();
+            resolve(val);
+        };
+        const shell = createThemeModalShell({
+            title: opts.title,
+            subtitle: opts.subtitle,
+            icon: US_DIALOG_ICONS.key,
+            onClose: () => finish(null),
+        });
+        shell.confirmBtn.textContent = opts.confirmText || '保存';
+
+        const label = document.createElement('label');
+        label.style.fontSize = '12px';
+        label.style.fontWeight = '500';
+        label.textContent = opts.label;
+        shell.body.appendChild(label);
+
+        const group = document.createElement('div');
+        group.className = 'us-modal-input-group';
+        const input = document.createElement('input');
+        input.type = opts.type || 'text';
+        input.className = 'us-modal-input';
+        input.value = opts.value ?? '';
+        input.placeholder = opts.placeholder || '';
+        input.autocomplete = opts.type === 'password' ? 'new-password' : 'off';
+        group.appendChild(input);
+        shell.body.appendChild(group);
+
+        const metaRow = document.createElement('div');
+        metaRow.className = 'us-modal-meta-row';
+        const hintEl = document.createElement('span');
+        hintEl.className = 'us-hint';
+        const statusEl = document.createElement('span');
+        statusEl.className = 'us-modal-status';
+        metaRow.append(hintEl, statusEl);
+        shell.body.appendChild(metaRow);
+
+        const syncState = () => {
+            const val = input.value;
+            if (opts.hint) hintEl.textContent = opts.hint(val);
+            const err = opts.validate ? opts.validate(val) : null;
+            if (err) {
+                statusEl.textContent = err;
+                statusEl.className = 'us-modal-status is-err';
+                shell.confirmBtn.disabled = true;
+                shell.confirmBtn.classList.add('us-modal-btn-disabled');
+                return false;
+            }
+            statusEl.textContent = '可保存';
+            statusEl.className = 'us-modal-status is-ok';
+            shell.confirmBtn.disabled = false;
+            shell.confirmBtn.classList.remove('us-modal-btn-disabled');
+            return true;
+        };
+
+        const submit = () => {
+            if (syncState()) finish(input.value);
+        };
+        input.addEventListener('input', syncState);
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                submit();
+            }
+        });
+        shell.confirmBtn.addEventListener('click', submit);
+
+        syncState();
+        window.setTimeout(() => {
+            input.focus();
+            if (input.type !== 'password') input.select();
+        }, 0);
+    });
 }
 
 /** @type {MutationObserver | null} */
@@ -2613,6 +3548,8 @@ async function mountMyFilesPage() {
     let totalCount = 0;
     /** @type {any[]} */
     let currentFiles = [];
+    /** @type {string[]} */
+    let currentSubDirs = [];
     /** @type {Set<string>} */
     const selectedIds = new Set();
 
@@ -2784,7 +3721,14 @@ async function mountMyFilesPage() {
                 unlinkBtn.className = 'us-btn us-btn-danger';
                 unlinkBtn.textContent = '解绑';
                 unlinkBtn.addEventListener('click', async () => {
-                    if (!confirm(`确认解绑 ${p.name} 账号？`)) return;
+                    const ok = await openConfirmDialog({
+                        title: `解绑 ${p.name} 账号`,
+                        message: `确认解除与 ${p.name} 账号的绑定？解绑后将无法使用该平台一键登录。`,
+                        detail: linked.displayName || linked.username || p.name,
+                        confirmText: '确认解绑',
+                        danger: true,
+                    });
+                    if (!ok) return;
                     const r = await fetch('/api/user/oauth/unlink', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
@@ -3057,7 +4001,14 @@ async function mountMyFilesPage() {
             showToast(`已复制链接（${linkMode.toUpperCase()}）`, 'ok');
         });
         renameBtn.addEventListener('click', async () => {
-            const next = prompt(`输入新路径（必须留在 ${user.homeDir}/ 下）`, fileId);
+            const fileType = String(meta.FileType || '');
+            const next = await openRenameDialog({
+                fileId,
+                fileName,
+                fileType,
+                sizeLabel: formatFileSize(meta),
+                thumbUrl: fileType.startsWith('image/') ? `/file/${encodeFileId(fileId)}` : '',
+            });
             if (!next || next === fileId) return;
             const r = await fetch(`/api/user/files/rename/${encodeFileId(fileId)}`, {
                 method: 'POST',
@@ -3073,9 +4024,14 @@ async function mountMyFilesPage() {
             }
         });
         moveBtn.addEventListener('click', async () => {
-            const target = prompt(`移动到哪个目录（必须留在 ${user.homeDir} 内）`, currentDir);
-            if (!target) return;
-            const dist = resolveUserTargetFolder(user.homeDir, target);
+            const dist = await openMoveDialog({
+                title: '移动文件',
+                subtitle: fileName,
+                homeDir: user.homeDir,
+                currentDir,
+                suggestions: currentSubDirs,
+            });
+            if (!dist) return;
             const r = await fetch(`/api/user/files/move/${encodeFileId(fileId)}?dist=${encodeURIComponent(dist)}`, {
                 method: 'POST',
                 credentials: 'same-origin',
@@ -3088,7 +4044,14 @@ async function mountMyFilesPage() {
             }
         });
         delBtn.addEventListener('click', async () => {
-            if (!confirm(`确认删除 ${fileName}？`)) return;
+            const ok = await openConfirmDialog({
+                title: '删除文件',
+                message: '确认永久删除该文件？此操作不可撤销。',
+                detail: fileName,
+                confirmText: '确认删除',
+                danger: true,
+            });
+            if (!ok) return;
             const r = await fetch(`/api/user/files/${encodeFileId(fileId)}`, {
                 method: 'DELETE',
                 credentials: 'same-origin',
@@ -3339,6 +4302,7 @@ async function mountMyFilesPage() {
         currentFiles = sortUserFiles(data.files || [], sortBy);
 
         const dirs = Array.isArray(data.directories) ? data.directories : [];
+        currentSubDirs = dirs.map(d => String(d || '').replace(/\/+$/, '')).filter(Boolean);
         dirsBar.replaceChildren();
         if (dirs.length > 0) {
             dirsBar.style.display = 'grid';
@@ -3478,9 +4442,13 @@ async function mountMyFilesPage() {
             showToast('请先勾选要移动的文件');
             return;
         }
-        const target = prompt(`批量移动 ${selectedIds.size} 个文件到哪个目录（必须留在 ${user.homeDir} 内）`, currentDir);
-        if (!target) return;
-        const dist = resolveUserTargetFolder(user.homeDir, target);
+        const dist = await openMoveDialog({
+            title: `批量移动 ${selectedIds.size} 个文件`,
+            homeDir: user.homeDir,
+            currentDir,
+            suggestions: currentSubDirs,
+        });
+        if (!dist) return;
         let okCount = 0;
         for (const id of [...selectedIds]) {
             const r = await fetch(`/api/user/files/move/${encodeFileId(id)}?dist=${encodeURIComponent(dist)}`, {
@@ -3497,7 +4465,13 @@ async function mountMyFilesPage() {
             showToast('请先勾选要删除的文件');
             return;
         }
-        if (!confirm(`确认删除选中的 ${selectedIds.size} 个文件？`)) return;
+        const ok = await openConfirmDialog({
+            title: '批量删除文件',
+            message: `确认永久删除选中的 ${selectedIds.size} 个文件？此操作不可撤销。`,
+            confirmText: `删除 ${selectedIds.size} 个文件`,
+            danger: true,
+        });
+        if (!ok) return;
         const r = await fetch('/api/user/files/delete-batch', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -3737,13 +4711,29 @@ async function mountAdminUsersPage() {
             refBtn.className = 'us-btn';
             refBtn.textContent = '调拉新';
             refBtn.addEventListener('click', async () => {
-                const raw = prompt(`设置 ${u.username} 的有效拉新人数（0=VIP0, 1=VIP1, 4=VIP2, 9=VIP3）`, String(u.referralCount || 0));
+                const raw = await openInputDialog({
+                    title: '调整有效拉新人数',
+                    subtitle: `用户：${u.username}`,
+                    label: '有效拉新人数',
+                    type: 'number',
+                    value: String(u.referralCount || 0),
+                    placeholder: '输入非负整数',
+                    confirmText: '保存设置',
+                    hint: (v) => {
+                        const n = Math.floor(Number(v) || 0);
+                        if (n >= 9) return '对应等级：VIP3（30个 / 6s）';
+                        if (n >= 4) return '对应等级：VIP2（25个 / 8s）';
+                        if (n >= 1) return '对应等级：VIP1（20个 / 10s）';
+                        return '对应等级：VIP0（15个 / 15s）';
+                    },
+                    validate: (v) => {
+                        if (v.trim() === '') return '请输入数字';
+                        const n = Number(v);
+                        return Number.isInteger(n) && n >= 0 ? null : '请输入非负整数';
+                    },
+                });
                 if (raw === null) return;
                 const val = Number(raw);
-                if (!Number.isInteger(val) || val < 0) {
-                    showToast('请输入非负整数');
-                    return;
-                }
                 const r = await fetch('/api/manage/users', {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'application/json' },
@@ -3776,13 +4766,17 @@ async function mountAdminUsersPage() {
             pwdBtn.className = 'us-btn';
             pwdBtn.textContent = '改密';
             pwdBtn.addEventListener('click', async () => {
-                const nextPwd = prompt(`为 ${u.username} 设置新密码（8-128位，含字母+数字，不含用户名，不重复近6次）`);
+                const nextPwd = await openInputDialog({
+                    title: '重置用户密码',
+                    subtitle: `用户：${u.username}`,
+                    label: '新密码',
+                    type: 'password',
+                    placeholder: '8-128位，含字母+数字，不含用户名',
+                    confirmText: '更新密码',
+                    hint: () => '不能与最近 6 个密码相同',
+                    validate: (val) => validatePasswordInput(val, u.username),
+                });
                 if (!nextPwd) return;
-                const pwdErr = validatePasswordInput(nextPwd, u.username);
-                if (pwdErr) {
-                    showToast(pwdErr, 'error');
-                    return;
-                }
                 const r = await fetch('/api/manage/users', {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'application/json' },
@@ -3799,7 +4793,14 @@ async function mountAdminUsersPage() {
             delBtn.className = 'us-btn us-btn-danger';
             delBtn.textContent = '删除';
             delBtn.addEventListener('click', async () => {
-                if (!confirm(`确认删除用户 ${u.username}？（已有文件将保留）`)) return;
+                const ok = await openConfirmDialog({
+                    title: '删除用户',
+                    message: '确认删除该用户账号？删除后其已有文件将被保留，但无法再登录。',
+                    detail: `${u.username} (${u.homeDir})`,
+                    confirmText: '确认删除',
+                    danger: true,
+                });
+                if (!ok) return;
                 const r = await fetch(`/api/manage/users?username=${encodeURIComponent(u.username)}`, {
                     method: 'DELETE',
                     credentials: 'same-origin',

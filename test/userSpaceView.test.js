@@ -17,6 +17,8 @@ import {
     buildFolderBreadcrumbs,
     sortUserFiles,
     formatLinkByMode,
+    splitRenameTarget,
+    validateRenameFilename,
 } from '../frontend-dist/js/user-space.js';
 
 describe('user-space frontend helpers', () => {
@@ -140,5 +142,32 @@ describe('user-space frontend helpers', () => {
         assert.equal(formatLinkByMode('https://x.com/a.png', 'a.png', 'md'), '![a.png](https://x.com/a.png)');
         assert.equal(formatLinkByMode('https://x.com/a.png', 'a"b.png', 'html'), '<img src="https://x.com/a.png" alt="a&quot;b.png" />');
         assert.equal(formatLinkByMode('https://x.com/a.png', 'a.png', 'bbcode'), '[img]https://x.com/a.png[/img]');
+    });
+
+    it('splits rename targets and validates new filenames safely', () => {
+        assert.deepEqual(splitRenameTarget('users/alice/photos/tWVtbDD3.jpg'), {
+            dirPrefix: 'users/alice/photos/',
+            fileName: 'tWVtbDD3.jpg',
+            stem: 'tWVtbDD3',
+            ext: '.jpg',
+        });
+        assert.deepEqual(splitRenameTarget('users/alice/.hidden'), {
+            dirPrefix: 'users/alice/',
+            fileName: '.hidden',
+            stem: '.hidden',
+            ext: '',
+        });
+        assert.deepEqual(splitRenameTarget('plainfile'), {
+            dirPrefix: '',
+            fileName: 'plainfile',
+            stem: 'plainfile',
+            ext: '',
+        });
+
+        assert.match(validateRenameFilename('') || '', /不能为空/);
+        assert.match(validateRenameFilename('a/b') || '', /\//);
+        assert.match(validateRenameFilename('a\\b') || '', /\\/);
+        assert.match(validateRenameFilename('..') || '', /\.\./);
+        assert.equal(validateRenameFilename('my_photo-01'), null);
     });
 });
