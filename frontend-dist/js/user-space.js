@@ -3317,9 +3317,7 @@ function mountUserLoginPage() {
     const params = new URLSearchParams(location.search);
     const oauthErr = params.get('oauth_error') || '';
     if (oauthErr) {
-        params.delete('oauth_error');
-        const nextSearch = params.toString();
-        replaceUrlSilently(`${location.pathname}${nextSearch ? `?${nextSearch}` : ''}`);
+        stripOAuthQueryParams(['oauth_error']);
     }
     root.innerHTML = `
       <div class="us-login-box us-card">
@@ -3448,9 +3446,7 @@ async function mountUserRegisterPage() {
     const regParams = new URLSearchParams(location.search);
     const oauthRegErr = regParams.get('oauth_error') || '';
     if (oauthRegErr) {
-        regParams.delete('oauth_error');
-        const nextSearch = regParams.toString();
-        replaceUrlSilently(`${location.pathname}${nextSearch ? `?${nextSearch}` : ''}`);
+        stripOAuthQueryParams(['oauth_error']);
     }
 
     const inviteInput = /** @type {HTMLInputElement} */ (root.querySelector('#us-reg-invite'));
@@ -3511,11 +3507,7 @@ async function mountMyFilesPage() {
     let oauthErr = urlParams.get('oauth_error') || '';
     const oauthBindComplete = urlParams.get('oauth_bind_complete') === '1';
     if (oauthOk || oauthErr || oauthBindComplete) {
-        urlParams.delete('oauth_ok');
-        urlParams.delete('oauth_error');
-        urlParams.delete('oauth_bind_complete');
-        const nextSearch = urlParams.toString();
-        replaceUrlSilently(`${location.pathname}${nextSearch ? `?${nextSearch}` : ''}`);
+        stripOAuthQueryParams(['oauth_ok', 'oauth_error', 'oauth_bind_complete']);
     }
 
     const meRes = await fetch('/api/user/me', { credentials: 'same-origin' });
@@ -4916,6 +4908,35 @@ function replaceUrlSilently(url) {
         rawReplaceState.call(history, history.state, '', url);
     } else {
         history.replaceState(history.state, '', url);
+    }
+}
+
+/**
+ * 清理地址栏中的一次性 OAuth 查询参数，并防止 Vue Router 异步初始化将其写回
+ * @param {string[]} [keys]
+ */
+function stripOAuthQueryParams(keys = ['oauth_ok', 'oauth_error', 'oauth_bind_complete']) {
+    if (typeof location === 'undefined') return;
+    const expectedPath = location.pathname;
+    const cleanNow = () => {
+        if (location.pathname !== expectedPath) return;
+        const p = new URLSearchParams(location.search);
+        let changed = false;
+        for (const k of keys) {
+            if (p.has(k)) {
+                p.delete(k);
+                changed = true;
+            }
+        }
+        if (changed) {
+            const nextSearch = p.toString();
+            replaceUrlSilently(`${location.pathname}${nextSearch ? `?${nextSearch}` : ''}`);
+        }
+    };
+    cleanNow();
+    if (typeof window !== 'undefined') {
+        window.setTimeout(cleanNow, 300);
+        window.setTimeout(cleanNow, 1200);
     }
 }
 
