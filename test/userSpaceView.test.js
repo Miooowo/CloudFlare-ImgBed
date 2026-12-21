@@ -12,6 +12,7 @@ import {
     resolveUserTargetFolder,
     buildUserUploadUrl,
     isProtectedFolderWarning,
+    hasActiveBlockingOverlay,
 } from '../frontend-dist/js/user-space.js';
 
 describe('user-space frontend helpers', () => {
@@ -88,5 +89,17 @@ describe('user-space frontend helpers', () => {
             isProtectedFolderWarning('users/alice/sub', { username: 'bob', homeDir: 'users/bob' }, users) || '',
             /alice/
         );
+    });
+
+    it('detects active blocking native overlays and ignores hidden ones', () => {
+        const makeRoot = (nodes) => ({ querySelectorAll: () => nodes });
+        assert.equal(hasActiveBlockingOverlay(null), false);
+        assert.equal(hasActiveBlockingOverlay(makeRoot([])), false);
+        assert.equal(hasActiveBlockingOverlay(makeRoot([{ style: { display: 'none' }, offsetWidth: 400, offsetHeight: 400 }])), false);
+        assert.equal(hasActiveBlockingOverlay(makeRoot([{ style: { visibility: 'hidden' }, offsetWidth: 400, offsetHeight: 400 }])), false);
+        assert.equal(hasActiveBlockingOverlay(makeRoot([{ style: { opacity: '0' }, offsetWidth: 400, offsetHeight: 400 }])), false);
+        assert.equal(hasActiveBlockingOverlay(makeRoot([{ getAttribute: () => 'true', offsetWidth: 400, offsetHeight: 400 }])), false);
+        assert.equal(hasActiveBlockingOverlay(makeRoot([{ offsetWidth: 0, offsetHeight: 0 }])), false);
+        assert.equal(hasActiveBlockingOverlay(makeRoot([{ style: { display: 'block' }, offsetWidth: 360, offsetHeight: 420 }])), true);
     });
 });

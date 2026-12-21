@@ -211,6 +211,41 @@ export function isProtectedFolderWarning(folder, currentUser, knownUsers = []) {
 }
 
 /**
+ * 检测页面上是否存在正在显示的全屏弹窗或遮罩（如公告弹窗、历史记录等），
+ * 避免用户空间悬浮入口遮挡原生对话框
+ * @param {{ querySelectorAll?: (selector: string) => Iterable<any> } | null | undefined} root
+ * @returns {boolean}
+ */
+export function hasActiveBlockingOverlay(root) {
+    if (!root || typeof root.querySelectorAll !== 'function') return false;
+    const nodes = root.querySelectorAll('.el-overlay, .el-dialog, .el-message-box, .history-container.active');
+    for (const el of nodes) {
+        if (!el || el.hidden) continue;
+        if (typeof el.getAttribute === 'function' && el.getAttribute('aria-hidden') === 'true') continue;
+        const style = el.style || {};
+        if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') continue;
+        if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+            try {
+                const cs = window.getComputedStyle(el);
+                if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0' || cs.pointerEvents === 'none') {
+                    continue;
+                }
+            } catch {
+                // ignore non-Element nodes in tests
+            }
+        }
+        if (typeof el.getBoundingClientRect === 'function') {
+            const rect = el.getBoundingClientRect();
+            if (rect.width === 0 && rect.height === 0) continue;
+        } else if (el.offsetWidth === 0 && el.offsetHeight === 0) {
+            continue;
+        }
+        return true;
+    }
+    return false;
+}
+
+/**
  * @param {string} fileId
  * @returns {string}
  */
@@ -244,61 +279,219 @@ function ensureStyle() {
     style.textContent = `
 #user-space-bar {
   position: fixed;
-  bottom: 16px;
-  left: 16px;
-  z-index: 950;
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  font-family: system-ui, -apple-system, sans-serif;
+  bottom: 32px;
+  left: 32px;
+  z-index: 40;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  transition: opacity 0.18s ease, transform 0.18s ease;
 }
-#user-space-bar a, #user-space-bar button {
-  padding: 6px 12px;
-  border-radius: 999px;
-  font-size: 13px;
-  line-height: 1.2;
-  text-decoration: none;
-  cursor: pointer;
-  border: 1px solid rgba(128,128,128,0.28);
-  background: rgba(255,255,255,0.88);
-  color: #1f2937;
-  backdrop-filter: blur(8px);
-  white-space: nowrap;
-}
-html.dark #user-space-bar a, html.dark #user-space-bar button {
-  background: rgba(28,28,32,0.86);
-  color: #f3f4f6;
-  border-color: rgba(255,255,255,0.18);
-}
-#user-space-bar a:hover, #user-space-bar button:hover {
-  border-color: #f59e0b;
+#user-space-bar.us-modal-hidden {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transform: translateY(6px);
 }
 @media (max-width: 768px) {
   #user-space-bar {
-    left: 50%;
-    right: auto;
-    bottom: 52px;
-    transform: translateX(-50%);
-    max-width: calc(100vw - 24px);
-    flex-wrap: wrap;
-    justify-content: center;
+    left: 16px;
+    bottom: 56px;
   }
+}
+#us-trigger-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--glass-border, #c9cdd4);
+  background: var(--glass-bg, hsla(0, 0%, 100%, 0.45));
+  color: var(--el-text-color-regular, #4e5969);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  backdrop-filter: blur(20px) saturate(1.4);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  transition: border-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
+}
+html.dark #us-trigger-btn {
+  border-color: var(--glass-border, #34343a);
+  background: var(--glass-bg, rgba(30, 30, 30, 0.5));
+  color: var(--el-text-color-regular, #d4d4d8);
+}
+#us-trigger-btn:hover, #us-trigger-btn[aria-expanded="true"] {
+  border-color: var(--glass-border-hover, #aeb4be);
+  color: var(--el-text-color-primary, #1d2129);
+}
+html.dark #us-trigger-btn:hover, html.dark #us-trigger-btn[aria-expanded="true"] {
+  border-color: var(--glass-border-hover, #4a4a52);
+  color: var(--el-text-color-primary, #fafafa);
+}
+#us-trigger-btn svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  opacity: 0.9;
+}
+.us-trigger-sep {
+  width: 1px;
+  height: 12px;
+  background: currentColor;
+  opacity: 0.22;
+}
+#us-trigger-quota {
+  font-size: 12px;
+  opacity: 0.82;
+  font-variant-numeric: tabular-nums;
+}
+#us-popover {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 10px);
+  min-width: 224px;
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid var(--glass-border, #c9cdd4);
+  background: var(--popper-bg-color, rgba(255, 255, 255, 0.92));
+  color: var(--el-text-color-primary, #1d2129);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.12);
+  backdrop-filter: blur(20px) saturate(1.4);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+}
+html.dark #us-popover {
+  border-color: var(--glass-border, #34343a);
+  background: var(--popper-bg-color, rgba(22, 22, 24, 0.92));
+  color: var(--el-text-color-primary, #fafafa);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+}
+#us-popover[hidden] {
+  display: none !important;
+}
+.us-pop-head {
+  padding: 8px 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--el-border-color-lighter, #e5e6eb);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+html.dark .us-pop-head {
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+.us-pop-title {
+  font-size: 13px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.us-pop-quota-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary, #59636e);
+}
+html.dark .us-pop-quota-row {
+  color: var(--el-text-color-secondary, #a1a1aa);
+}
+.us-pop-refresh {
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.72;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+.us-pop-refresh:hover {
+  opacity: 1;
+  background: color-mix(in srgb, var(--primary-color, #2563eb) 12%, transparent);
+}
+.us-pop-refresh svg {
+  width: 14px;
+  height: 14px;
+}
+.us-pop-item {
+  width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--el-text-color-regular, #4e5969);
+  font-size: 13px;
+  text-decoration: none;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+html.dark .us-pop-item {
+  color: var(--el-text-color-regular, #d4d4d8);
+}
+.us-pop-item svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+.us-pop-item:hover {
+  background: color-mix(in srgb, var(--primary-color, #2563eb) 12%, transparent);
+  color: var(--primary-color-accent, #3b82f6);
+}
+html.dark .us-pop-item:hover {
+  background: color-mix(in srgb, var(--primary-color, #4a5d9b) 20%, transparent);
+  color: var(--primary-color-accent, #6f82c2);
+}
+.us-pop-item.us-pop-danger:hover {
+  background: rgba(220, 38, 38, 0.1);
+  color: #dc2626;
+}
+html.dark .us-pop-item.us-pop-danger:hover {
+  background: rgba(248, 113, 113, 0.14);
+  color: #f87171;
 }
 #user-space-toast {
   position: fixed;
-  top: 16px;
-  right: 16px;
-  z-index: 1200;
-  padding: 10px 14px;
+  top: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2200;
+  padding: 10px 18px;
   border-radius: 10px;
   font-size: 13px;
-  color: #fff;
-  background: #dc2626;
-  box-shadow: 0 8px 24px rgba(0,0,0,0.22);
-  max-width: 340px;
+  color: var(--el-text-color-primary, #1d2129);
+  background: var(--glass-bg, rgba(255, 255, 255, 0.88));
+  border: 1px solid var(--glass-border, #c9cdd4);
+  border-left: 3px solid #dc2626;
+  backdrop-filter: blur(20px) saturate(1.4);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
+  max-width: min(90vw, 380px);
+}
+html.dark #user-space-toast {
+  color: var(--el-text-color-primary, #fafafa);
+  background: var(--glass-bg, rgba(30, 30, 30, 0.78));
+  border-color: var(--glass-border, #34343a);
+  border-left-color: #f87171;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36);
 }
 #user-space-toast[data-kind="ok"] {
-  background: #16a34a;
+  border-left-color: #16a34a;
+}
+html.dark #user-space-toast[data-kind="ok"] {
+  border-left-color: #4ade80;
 }
 #user-space-fallback {
   position: fixed;
@@ -308,38 +501,44 @@ html.dark #user-space-bar a, html.dark #user-space-bar button {
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: #f5f5f7;
-  color: #1f2937;
-  font-family: system-ui, -apple-system, sans-serif;
+  background: var(--bg-color, #f5f5f7);
+  color: var(--el-text-color-primary, #1d2129);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 html.dark #user-space-fallback {
-  background: #0f0f0f;
-  color: #f3f4f6;
+  background: var(--bg-color, #0f0f0f);
+  color: var(--el-text-color-primary, #fafafa);
 }
 #user-space-fallback .us-fallback-card {
   max-width: 420px;
   width: 100%;
-  background: #fff;
-  border: 1px solid rgba(128,128,128,0.22);
+  background: var(--dialog-bg-color, #fff);
+  border: 1px solid var(--glass-border, #e5e6eb);
   border-radius: 14px;
-  padding: 22px;
-  box-shadow: 0 8px 28px rgba(0,0,0,0.12);
+  padding: 24px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
 }
 html.dark #user-space-fallback .us-fallback-card {
-  background: #1c1e24;
-  border-color: rgba(255,255,255,0.14);
+  background: var(--dialog-bg-color, #161618);
+  border-color: var(--glass-border, #2a2a2e);
+  box-shadow: none;
 }
 #user-space-fallback pre {
   margin: 12px 0;
   padding: 10px;
-  border-radius: 8px;
+  border-radius: 10px;
   font-size: 12px;
   line-height: 1.45;
   white-space: pre-wrap;
   word-break: break-word;
-  background: rgba(128,128,128,0.12);
+  background: var(--el-fill-color-lighter, #f7f8fa);
+  border: 1px solid var(--el-border-color-lighter, #e5e6eb);
   max-height: 140px;
   overflow: auto;
+}
+html.dark #user-space-fallback pre {
+  background: var(--el-fill-color-lighter, #18181b);
+  border-color: #2a2a2e;
 }
 .us-page {
   position: fixed;
@@ -347,16 +546,16 @@ html.dark #user-space-fallback .us-fallback-card {
   z-index: 980;
   overflow: auto;
   padding: 24px clamp(16px, 4vw, 40px) 48px;
-  background: #f5f5f7;
-  color: #1f2937;
-  font-family: system-ui, -apple-system, sans-serif;
+  background: var(--bg-color, #f5f5f7);
+  color: var(--el-text-color-primary, #1d2129);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 html.dark .us-page {
-  background: #111216;
-  color: #f3f4f6;
+  background: var(--bg-color, #0f0f0f);
+  color: var(--el-text-color-primary, #fafafa);
 }
 .us-shell {
-  max-width: 1120px;
+  max-width: 1080px;
   margin: 0 auto;
 }
 .us-header {
@@ -370,78 +569,143 @@ html.dark .us-page {
 .us-header-left {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 .us-title {
-  font-size: 22px;
-  font-weight: 700;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
   margin: 0;
 }
 .us-badge {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
   padding: 3px 10px;
   border-radius: 999px;
   font-size: 12px;
-  background: rgba(245,158,11,0.16);
-  color: #b45309;
+  font-weight: 500;
+  background: var(--el-color-primary-light-9, #eff6ff);
+  border: 1px solid color-mix(in srgb, var(--primary-color, #2563eb) 28%, transparent);
+  color: var(--primary-color, #2563eb);
 }
 html.dark .us-badge {
-  color: #fcd34d;
+  background: var(--el-color-primary-light-9, #1c2030);
+  border-color: color-mix(in srgb, var(--primary-color, #4a5d9b) 42%, transparent);
+  color: var(--primary-color-accent, #6f82c2);
 }
 .us-card {
-  background: #fff;
-  border: 1px solid rgba(128,128,128,0.18);
+  background: var(--dialog-bg-color, #fff);
+  border: 1px solid var(--glass-border, #e5e6eb);
   border-radius: 14px;
   padding: 20px;
-  box-shadow: 0 4px 18px rgba(0,0,0,0.05);
-  margin-bottom: 18px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+  margin-bottom: 16px;
 }
 html.dark .us-card {
-  background: #1c1e24;
-  border-color: rgba(255,255,255,0.12);
+  background: var(--dialog-bg-color, #161618);
+  border-color: var(--glass-border, #2a2a2e);
+  box-shadow: none;
 }
 .us-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
   align-items: center;
 }
 .us-input {
-  padding: 8px 12px;
-  border-radius: 8px;
-  border: 1px solid rgba(128,128,128,0.35);
-  background: transparent;
-  color: inherit;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--glass-border, #c9cdd4);
+  background: var(--el-fill-color-lighter, #f7f8fa);
+  color: var(--el-text-color-primary, #1d2129);
   font-size: 14px;
+  outline: none;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+html.dark .us-input {
+  border-color: var(--glass-border, #34343a);
+  background: var(--el-fill-color-lighter, #18181b);
+  color: var(--el-text-color-primary, #fafafa);
+}
+.us-input:focus {
+  border-color: var(--primary-color-accent, #3b82f6);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary-color, #2563eb) 18%, transparent);
+}
+html.dark .us-input:focus {
+  border-color: var(--primary-color-accent, #6f82c2);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary-color, #4a5d9b) 28%, transparent);
 }
 .us-btn {
   padding: 8px 14px;
-  border-radius: 8px;
-  border: 1px solid rgba(128,128,128,0.3);
-  background: #f3f4f6;
-  color: #111827;
+  border-radius: 10px;
+  border: 1px solid var(--glass-border, #c9cdd4);
+  background: transparent;
+  color: var(--el-text-color-regular, #4e5969);
   cursor: pointer;
   font-size: 13px;
+  font-weight: 500;
   text-decoration: none;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
+  gap: 5px;
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
 }
 html.dark .us-btn {
-  background: #2b2e37;
-  color: #f3f4f6;
+  border-color: var(--glass-border, #34343a);
+  color: var(--el-text-color-regular, #d4d4d8);
+}
+.us-btn:hover {
+  border-color: var(--glass-border-hover, #aeb4be);
+  background: color-mix(in srgb, var(--primary-color, #2563eb) 8%, transparent);
+  color: var(--el-text-color-primary, #1d2129);
+}
+html.dark .us-btn:hover {
+  border-color: var(--glass-border-hover, #4a4a52);
+  background: color-mix(in srgb, var(--primary-color, #4a5d9b) 16%, transparent);
+  color: var(--el-text-color-primary, #fafafa);
 }
 .us-btn-primary {
-  background: #f59e0b;
-  color: #111827;
-  border-color: #f59e0b;
-  font-weight: 600;
+  background: var(--primary-color, #2563eb);
+  color: #ffffff;
+  border-color: transparent;
+  font-weight: 500;
+}
+html.dark .us-btn-primary {
+  background: var(--primary-color, #4a5d9b);
+  color: #ffffff;
+  border-color: transparent;
+}
+.us-btn-primary:hover {
+  background: var(--primary-color-accent, #3b82f6);
+  border-color: transparent;
+  color: #ffffff;
+}
+html.dark .us-btn-primary:hover {
+  background: var(--primary-color-accent, #6f82c2);
+  border-color: transparent;
+  color: #ffffff;
 }
 .us-btn-danger {
-  background: #ef4444;
-  color: #fff;
-  border-color: #ef4444;
+  background: rgba(220, 38, 38, 0.08);
+  color: #dc2626;
+  border-color: rgba(220, 38, 38, 0.28);
+}
+.us-btn-danger:hover {
+  background: rgba(220, 38, 38, 0.14);
+  border-color: rgba(220, 38, 38, 0.45);
+  color: #dc2626;
+}
+html.dark .us-btn-danger {
+  background: rgba(248, 113, 113, 0.12);
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.32);
+}
+html.dark .us-btn-danger:hover {
+  background: rgba(248, 113, 113, 0.2);
+  border-color: rgba(248, 113, 113, 0.5);
+  color: #fca5a5;
 }
 .us-grid {
   display: grid;
@@ -449,19 +713,24 @@ html.dark .us-btn {
   gap: 14px;
 }
 .us-file-card {
-  border: 1px solid rgba(128,128,128,0.2);
+  background: var(--el-fill-color-lighter, #f7f8fa);
+  border: 1px solid var(--el-border-color-lighter, #e5e6eb);
   border-radius: 12px;
   padding: 10px;
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
+html.dark .us-file-card {
+  background: var(--el-fill-color-lighter, #18181b);
+  border-color: #2a2a2e;
+}
 .us-thumb {
   width: 100%;
   height: 140px;
   object-fit: cover;
   border-radius: 8px;
-  background: rgba(128,128,128,0.12);
+  background: rgba(128, 128, 128, 0.12);
 }
 .us-file-name {
   font-size: 13px;
@@ -470,8 +739,11 @@ html.dark .us-btn {
 }
 .us-file-meta {
   font-size: 11px;
-  opacity: 0.72;
+  color: var(--el-text-color-secondary, #59636e);
   word-break: break-all;
+}
+html.dark .us-file-meta {
+  color: var(--el-text-color-secondary, #a1a1aa);
 }
 .us-actions {
   display: flex;
@@ -481,6 +753,7 @@ html.dark .us-btn {
 .us-actions .us-btn {
   padding: 4px 8px;
   font-size: 12px;
+  border-radius: 8px;
 }
 .us-table {
   width: 100%;
@@ -490,21 +763,34 @@ html.dark .us-btn {
 .us-table th, .us-table td {
   text-align: left;
   padding: 10px 8px;
-  border-bottom: 1px solid rgba(128,128,128,0.18);
+  border-bottom: 1px solid var(--el-border-color-lighter, #e5e6eb);
+}
+html.dark .us-table th, html.dark .us-table td {
+  border-bottom-color: rgba(255, 255, 255, 0.08);
 }
 .us-login-box {
   max-width: 400px;
-  margin: 10vh auto 0;
+  margin: 8vh auto 0;
+  padding: 24px;
 }
 .us-field {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
+  font-size: 13px;
+  color: var(--el-text-color-regular, #4e5969);
+}
+html.dark .us-field {
+  color: var(--el-text-color-regular, #d4d4d8);
 }
 .us-hint {
   font-size: 12px;
-  opacity: 0.75;
+  line-height: 1.5;
+  color: var(--el-text-color-secondary, #59636e);
+}
+html.dark .us-hint {
+  color: var(--el-text-color-secondary, #a1a1aa);
 }
 `;
     document.head.appendChild(style);
@@ -550,26 +836,56 @@ function stopQuotaTimer() {
 }
 
 /**
- * 定时刷新顶部额度徽章的冷却倒计时
+ * 生成触发按钮上的紧凑额度/冷却文案
+ * @param {any} quota
+ * @param {number} [now=Date.now()]
+ * @returns {string}
+ */
+function formatCompactQuota(quota, now = Date.now()) {
+    if (!quota || typeof quota !== 'object') return '';
+    if (quota.exempt || quota.tier === 'admin') return '无限';
+    const cooldownUntil = Number(quota.cooldownUntil) || 0;
+    const liveRetry = cooldownUntil > now
+        ? Math.max(1, Math.ceil((cooldownUntil - now) / 1000))
+        : (Number(quota.retryAfterSec) > 0 && cooldownUntil === 0 ? Math.ceil(Number(quota.retryAfterSec)) : 0);
+    if (liveRetry > 0) return `冷却 ${liveRetry}s`;
+    const maxFiles = Number(quota.maxFiles) || 1;
+    const remaining = quota.remaining !== undefined && quota.remaining !== null
+        ? Math.max(0, Math.min(maxFiles, Number(quota.remaining)))
+        : maxFiles;
+    return `${remaining}/${maxFiles}`;
+}
+
+/**
+ * 定时刷新额度徽章与触发按钮上的冷却倒计时
  * @param {HTMLElement} badge
  */
 function startQuotaCountdown(badge) {
     stopQuotaTimer();
     const render = () => {
-        badge.textContent = formatCooldownLabel(cachedQuota, Date.now());
+        const now = Date.now();
+        badge.textContent = formatCooldownLabel(cachedQuota, now);
+        const triggerQuota = document.getElementById('us-trigger-quota');
+        if (triggerQuota) {
+            triggerQuota.textContent = formatCompactQuota(cachedQuota, now);
+        }
         if (!cachedQuota || cachedQuota.exempt) {
             stopQuotaTimer();
             return;
         }
         const until = Number(cachedQuota.cooldownUntil) || 0;
-        if (until > 0 && Date.now() >= until) {
+        if (until > 0 && now >= until) {
             cachedQuota = {
                 ...cachedQuota,
                 remaining: cachedQuota.maxFiles,
                 cooldownUntil: 0,
                 retryAfterSec: 0,
             };
-            badge.textContent = formatCooldownLabel(cachedQuota, Date.now());
+            const refreshedNow = Date.now();
+            badge.textContent = formatCooldownLabel(cachedQuota, refreshedNow);
+            if (triggerQuota) {
+                triggerQuota.textContent = formatCompactQuota(cachedQuota, refreshedNow);
+            }
             stopQuotaTimer();
         }
     };
@@ -683,6 +999,70 @@ function prefillHomepageFolder(homeDir) {
     }
 }
 
+const US_ICONS = {
+    user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 20c0-4 3.6-6 8-6s8 2 8 6"></path></svg>',
+    login: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path><polyline points="10 17 15 12 10 7"></polyline><line x1="15" y1="12" x2="3" y2="12"></line></svg>',
+    register: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8.5" cy="7" r="4"></circle><line x1="20" y1="8" x2="20" y2="14"></line><line x1="23" y1="11" x2="17" y2="11"></line></svg>',
+    folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"></path></svg>',
+    logout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>',
+    shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>',
+    refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>',
+};
+
+/** @type {MutationObserver | null} */
+let modalObserver = null;
+/** @type {number | null} */
+let modalSyncRaf = null;
+let popoverDismissBound = false;
+
+function closeUserPopover() {
+    const pop = document.getElementById('us-popover');
+    const trigger = document.getElementById('us-trigger-btn');
+    if (pop) pop.hidden = true;
+    if (trigger) trigger.setAttribute('aria-expanded', 'false');
+}
+
+function syncModalVisibility() {
+    if (typeof document === 'undefined') return;
+    const bar = document.getElementById('user-space-bar');
+    if (!bar) return;
+    const blocked = hasActiveBlockingOverlay(document);
+    bar.classList.toggle('us-modal-hidden', blocked);
+    if (blocked) closeUserPopover();
+}
+
+function installModalObserver() {
+    if (typeof document === 'undefined' || !document.body) return;
+    if (!popoverDismissBound) {
+        popoverDismissBound = true;
+        document.addEventListener('click', (event) => {
+            const bar = document.getElementById('user-space-bar');
+            if (!bar) return;
+            const target = /** @type {Node | null} */ (event.target);
+            if (target && !bar.contains(target)) {
+                closeUserPopover();
+            }
+        });
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') closeUserPopover();
+        });
+    }
+    if (modalObserver || typeof MutationObserver === 'undefined') return;
+    modalObserver = new MutationObserver(() => {
+        if (modalSyncRaf !== null) return;
+        modalSyncRaf = requestAnimationFrame(() => {
+            modalSyncRaf = null;
+            syncModalVisibility();
+        });
+    });
+    modalObserver.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['style', 'class', 'aria-hidden'],
+    });
+}
+
 async function mountTopBar() {
     if (typeof document === 'undefined' || !document.body) return;
     if (
@@ -692,10 +1072,12 @@ async function mountTopBar() {
         || isUserRegisterPath(location.pathname)
     ) {
         stopQuotaTimer();
+        closeUserPopover();
         document.getElementById('user-space-bar')?.remove();
         return;
     }
     ensureStyle();
+    installModalObserver();
     const session = await fetchSession();
     if (!session) return;
 
@@ -708,31 +1090,103 @@ async function mountTopBar() {
     }
     bar.replaceChildren();
 
+    const isNamedUser = Boolean(session.valid && session.authType === 'user' && session.user?.homeDir);
+    const isAdmin = Boolean(session.valid && session.authType === 'admin');
+
+    // 紧凑磨砂触发按钮（左下角对称于右侧工具栏）
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.id = 'us-trigger-btn';
+    trigger.setAttribute('aria-expanded', 'false');
+    trigger.setAttribute('aria-controls', 'us-popover');
+    trigger.innerHTML = isAdmin ? US_ICONS.shield : US_ICONS.user;
+
+    const triggerLabel = document.createElement('span');
+    triggerLabel.textContent = isNamedUser
+        ? session.user.username
+        : (isAdmin ? '管理' : '登录');
+    trigger.appendChild(triggerLabel);
+
     if (session.uploadQuota) {
-        const quotaBadge = document.createElement('button');
-        quotaBadge.type = 'button';
-        quotaBadge.id = 'us-quota-badge';
-        quotaBadge.title = '当前上传额度与冷却时间（点击刷新）';
-        quotaBadge.addEventListener('click', () => { refreshQuota(); });
-        bar.appendChild(quotaBadge);
-        startQuotaCountdown(quotaBadge);
+        const sep = document.createElement('span');
+        sep.className = 'us-trigger-sep';
+        sep.setAttribute('aria-hidden', 'true');
+        const compactQuota = document.createElement('span');
+        compactQuota.id = 'us-trigger-quota';
+        compactQuota.textContent = formatCompactQuota(session.uploadQuota, Date.now());
+        trigger.append(sep, compactQuota);
     }
 
-    if (session.valid && session.authType === 'user' && session.user?.homeDir) {
-        const tierLabel = session.user?.vip?.tier || 'VIP0';
-        const filesLink = document.createElement('a');
-        filesLink.href = '/my-files';
-        filesLink.textContent = `我的文件 (${tierLabel} · ${session.user.username})`;
-        filesLink.addEventListener('click', (e) => {
-            e.preventDefault();
-            navigateToOverlay('/my-files');
+    // 向上展开的磨砂菜单面板
+    const popover = document.createElement('div');
+    popover.id = 'us-popover';
+    popover.hidden = true;
+
+    const head = document.createElement('div');
+    head.className = 'us-pop-head';
+    const titleRow = document.createElement('div');
+    titleRow.className = 'us-pop-title';
+    const identitySpan = document.createElement('span');
+    identitySpan.textContent = isNamedUser
+        ? `${session.user.username} · ${session.user?.vip?.tier || 'VIP0'}`
+        : (isAdmin ? '管理员' : '访客模式');
+    titleRow.appendChild(identitySpan);
+    head.appendChild(titleRow);
+
+    if (session.uploadQuota) {
+        const quotaRow = document.createElement('div');
+        quotaRow.className = 'us-pop-quota-row';
+        const quotaBadge = document.createElement('span');
+        quotaBadge.id = 'us-quota-badge';
+        const refreshBtn = document.createElement('button');
+        refreshBtn.type = 'button';
+        refreshBtn.className = 'us-pop-refresh';
+        refreshBtn.title = '刷新上传额度';
+        refreshBtn.setAttribute('aria-label', '刷新上传额度');
+        refreshBtn.innerHTML = US_ICONS.refresh;
+        refreshBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            refreshQuota();
         });
-        bar.appendChild(filesLink);
+        quotaRow.append(quotaBadge, refreshBtn);
+        head.appendChild(quotaRow);
+        startQuotaCountdown(quotaBadge);
+    }
+    popover.appendChild(head);
+
+    /**
+     * @param {string} href
+     * @param {string} label
+     * @param {string} iconSvg
+     */
+    const addNavItem = (href, label, iconSvg) => {
+        const link = document.createElement('a');
+        link.className = 'us-pop-item';
+        link.href = href;
+        link.innerHTML = iconSvg;
+        const text = document.createElement('span');
+        text.textContent = label;
+        link.appendChild(text);
+        link.addEventListener('click', (e) => {
+            e.preventDefault();
+            closeUserPopover();
+            navigateToOverlay(href);
+        });
+        popover.appendChild(link);
+    };
+
+    if (isNamedUser) {
+        addNavItem('/my-files', '我的文件', US_ICONS.folder);
 
         const logoutBtn = document.createElement('button');
         logoutBtn.type = 'button';
-        logoutBtn.textContent = '退出';
+        logoutBtn.className = 'us-pop-item us-pop-danger';
+        logoutBtn.innerHTML = US_ICONS.logout;
+        const logoutText = document.createElement('span');
+        logoutText.textContent = '退出登录';
+        logoutBtn.appendChild(logoutText);
         logoutBtn.addEventListener('click', async () => {
+            closeUserPopover();
             await fetch('/api/auth/logout', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -743,39 +1197,27 @@ async function mountTopBar() {
             showToast('已退出登录', 'ok');
             mountTopBar();
         });
-        bar.appendChild(logoutBtn);
+        popover.appendChild(logoutBtn);
 
         prefillHomepageFolder(session.user.homeDir);
-    } else if (session.valid && session.authType === 'admin') {
-        const adminLink = document.createElement('a');
-        adminLink.href = '/admin-users';
-        adminLink.textContent = '用户管理';
-        adminLink.addEventListener('click', (e) => {
-            e.preventDefault();
-            navigateToOverlay('/admin-users');
-        });
-        bar.appendChild(adminLink);
+    } else if (isAdmin) {
+        addNavItem('/admin-users', '用户管理', US_ICONS.shield);
     } else {
-        const loginLink = document.createElement('a');
-        loginLink.href = '/user-login';
-        loginLink.textContent = '用户登录';
-        loginLink.addEventListener('click', (e) => {
-            e.preventDefault();
-            navigateToOverlay('/user-login');
-        });
-        bar.appendChild(loginLink);
-
+        addNavItem('/user-login', '用户登录', US_ICONS.login);
         if (session.registrationMode !== 'closed') {
-            const registerLink = document.createElement('a');
-            registerLink.href = '/user-register';
-            registerLink.textContent = '注册';
-            registerLink.addEventListener('click', (e) => {
-                e.preventDefault();
-                navigateToOverlay('/user-register');
-            });
-            bar.appendChild(registerLink);
+            addNavItem('/user-register', '注册账号', US_ICONS.register);
         }
     }
+
+    trigger.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const nextOpen = popover.hidden;
+        popover.hidden = !nextOpen;
+        trigger.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+    });
+
+    bar.append(popover, trigger);
+    syncModalVisibility();
 }
 
 /** @type {string[]} */
