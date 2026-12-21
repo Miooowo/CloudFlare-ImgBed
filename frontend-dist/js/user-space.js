@@ -246,6 +246,32 @@ export function hasActiveBlockingOverlay(root) {
 }
 
 /**
+ * 判断是否应当把主页上传目录自动切换到当前登录用户的专属目录
+ * @param {{ currentValue?: string, homeDir?: string, defaultUploadFolder?: string, alreadySyncedForUser?: boolean }} [opts]
+ * @returns {boolean}
+ */
+export function shouldAutoApplyUserFolder({
+    currentValue = '',
+    homeDir = '',
+    defaultUploadFolder = '',
+    alreadySyncedForUser = false,
+} = {}) {
+    const normalize = (v) => String(v || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    const cleanHome = normalize(homeDir);
+    if (!cleanHome) return false;
+    const cleanCurrent = normalize(currentValue);
+    if (cleanCurrent === cleanHome || cleanCurrent.startsWith(`${cleanHome}/`)) {
+        return false;
+    }
+    if (!cleanCurrent) return true;
+    if (!alreadySyncedForUser) return true;
+    const cleanDefault = normalize(defaultUploadFolder);
+    if (cleanDefault && cleanCurrent === cleanDefault) return true;
+    if (cleanCurrent.startsWith('users/')) return true;
+    return false;
+}
+
+/**
  * @param {string} fileId
  * @returns {string}
  */
@@ -977,25 +1003,250 @@ function installUploadInterceptor() {
     };
 }
 
+const FOLDER_SYNC_KEY = 'us_folder_synced_user';
+/** @type {MutationObserver | null} */
+let folderObserver = null;
+/** @type {number[]} */
+let folderTimers = [];
+
+function stopFolderObserver() {
+    if (folderObserver) {
+        folderObserver.disconnect();
+        folderObserver = null;
+    }
+    for (const id of folderTimers) {
+        clearTimeout(id);
+    }
+    folderTimers = [];
+}
+
 /**
- * 尝试在主页将登录用户的专属文件夹预填到上传目录输入框
+ * 归一化为带前导斜杠的目录格式（与 Vue 的 handleUploadFolderInput 保持一致）
  * @param {string} homeDir
+ * @returns {string}
  */
-function prefillHomepageFolder(homeDir) {
-    if (typeof document === 'undefined' || !homeDir) return;
+function formatLeadingSlashFolder(homeDir) {
+    const clean = String(homeDir || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    return clean ? `/${clean}` : '';
+}
+
+/**
+ * 安全读取 sessionStorage 中已同步过的用户名
+ * @returns {string}
+ */
+function getSyncedFolderUser() {
+    try {
+        return sessionStorage.getItem(FOLDER_SYNC_KEY) || '';
+    } catch {
+        return '';
+    }
+}
+
+/**
+ * @param {string} username
+ */
+function setSyncedFolderUser(username) {
+    try {
+        if (username) sessionStorage.setItem(FOLDER_SYNC_KEY, username);
+        else sessionStorage.removeItem(FOLDER_SYNC_KEY);
+    } catch {
+        // ignore storage errors in privacy mode
+    }
+}
+
+/**
+ * @param {HTMLInputElement} input
+ * @param {string} value
+ */
+function setNativeInputValue(input, value) {
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    if (descriptor && typeof descriptor.set === 'function') {
+        descriptor.set.call(input, value);
+    } else {
+        input.value = value;
+    }
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+/**
+ * @returns {HTMLInputElement | null}
+ */
+function findHomepageFolderInput() {
+    if (typeof document === 'undefined') return null;
     const selectors = [
+        '.upload-folder input',
+        '.inner-folder-input input',
         'input[placeholder*="目录"]',
         'input[placeholder*="folder" i]',
         'input[name="uploadFolder"]',
     ];
     for (const sel of selectors) {
-        const input = /** @type {HTMLInputElement | null} */ (document.querySelector(sel));
-        if (input && !input.value) {
-            input.value = homeDir;
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-            input.dispatchEvent(new Event('change', { bubbles: true }));
-            break;
+        const el = /** @type {HTMLInputElement | null} */ (document.querySelector(sel));
+        if (el) return el;
+    }
+    return null;
+}
+
+/**
+ * @param {string} target
+ */
+function writeStoredUploadFolder(target) {
+    try {
+        localStorage.setItem('uploadFolder', target);
+    } catch {
+        // ignore storage errors
+    }
+    try {
+        const rawVuex = localStorage.getItem('vuex');
+        if (rawVuex) {
+            const parsed = JSON.parse(rawVuex);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                parsed.uploadFolder = target;
+                localStorage.setItem('vuex', JSON.stringify(parsed));
+            }
         }
+    } catch {
+        // ignore malformed vuex cache
+    }
+}
+
+/**
+ * @returns {string}
+ */
+function readStoredUploadFolder() {
+    try {
+        const direct = localStorage.getItem('uploadFolder');
+        if (direct) return direct;
+    } catch {
+        // ignore
+    }
+    try {
+        const rawVuex = localStorage.getItem('vuex');
+        if (rawVuex) {
+            const parsed = JSON.parse(rawVuex);
+            if (parsed && typeof parsed === 'object' && typeof parsed.uploadFolder === 'string') {
+                return parsed.uploadFolder;
+            }
+        }
+    } catch {
+        // ignore
+    }
+    return '';
+}
+
+/**
+ * 将登录用户的专属目录写入 localStorage/vuex，确保 Vue 初始化或切回主页时自动生效
+ * @param {string} homeDir
+ * @param {string} username
+ * @param {boolean} [force=false]
+ * @param {string} [defaultUploadFolder='']
+ */
+function syncStoredUploadFolder(homeDir, username, force = false, defaultUploadFolder = '') {
+    const target = formatLeadingSlashFolder(homeDir);
+    if (!target) return;
+    const alreadySyncedForUser = Boolean(username && getSyncedFolderUser() === username);
+    const currentStored = readStoredUploadFolder();
+    if (
+        force
+        || shouldAutoApplyUserFolder({
+            currentValue: currentStored,
+            homeDir,
+            defaultUploadFolder,
+            alreadySyncedForUser,
+        })
+    ) {
+        writeStoredUploadFolder(target);
+    }
+}
+
+/**
+ * 退出登录时清理仍指向该用户专属目录的缓存与输入框，防止访客误撞 403
+ * @param {string} homeDir
+ */
+function clearUserUploadFolderOnLogout(homeDir) {
+    stopFolderObserver();
+    setSyncedFolderUser('');
+    const normalize = (v) => String(v || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    const cleanHome = normalize(homeDir);
+    const isInsideHome = (val) => {
+        const clean = normalize(val);
+        return Boolean(cleanHome && (clean === cleanHome || clean.startsWith(`${cleanHome}/`)));
+    };
+    if (isInsideHome(readStoredUploadFolder())) {
+        writeStoredUploadFolder('');
+    }
+    const input = findHomepageFolderInput();
+    if (input && isInsideHome(input.value)) {
+        setNativeInputValue(input, '');
+    }
+}
+
+/**
+ * 在主页可靠地将登录用户的专属文件夹应用到上传目录输入框
+ * @param {string} homeDir
+ * @param {{ username?: string }} [options={}]
+ */
+async function prefillHomepageFolder(homeDir, options = {}) {
+    if (typeof document === 'undefined' || !homeDir) return;
+    stopFolderObserver();
+    const target = formatLeadingSlashFolder(homeDir);
+    if (!target) return;
+    const username = options.username || '';
+    const userConfig = await getUserConfig();
+    const defaultUploadFolder = String(userConfig?.defaultUploadFolder || '');
+
+    const applyIfNeeded = () => {
+        const input = findHomepageFolderInput();
+        if (!input) return false;
+        const alreadySyncedForUser = Boolean(username && getSyncedFolderUser() === username);
+        if (
+            shouldAutoApplyUserFolder({
+                currentValue: input.value,
+                homeDir,
+                defaultUploadFolder,
+                alreadySyncedForUser,
+            })
+        ) {
+            setNativeInputValue(input, target);
+            writeStoredUploadFolder(target);
+            if (username) setSyncedFolderUser(username);
+        } else if (username && !alreadySyncedForUser) {
+            // 当前输入框已在自己的专属目录或其子目录内，标记已完成首轮同步
+            setSyncedFolderUser(username);
+        }
+        return true;
+    };
+
+    syncStoredUploadFolder(homeDir, username, false, defaultUploadFolder);
+    const appliedNow = applyIfNeeded();
+
+    const app = document.getElementById('app');
+    if (app && typeof MutationObserver !== 'undefined' && !appliedNow) {
+        folderObserver = new MutationObserver(() => {
+            if (applyIfNeeded()) {
+                if (folderObserver) {
+                    folderObserver.disconnect();
+                    folderObserver = null;
+                }
+            }
+        });
+        folderObserver.observe(app, { childList: true, subtree: true });
+        folderTimers.push(window.setTimeout(() => {
+            if (folderObserver) {
+                folderObserver.disconnect();
+                folderObserver = null;
+            }
+        }, 6000));
+    }
+
+    // 防止 Vue 在 UploadHome.mounted() 里用 userConfig.defaultUploadFolder 晚一步覆盖已填入的专属目录
+    for (const delay of [150, 600]) {
+        folderTimers.push(window.setTimeout(() => {
+            if (cachedSession?.valid && cachedSession?.authType === 'user') {
+                applyIfNeeded();
+            }
+        }, delay));
     }
 }
 
@@ -1187,6 +1438,7 @@ async function mountTopBar() {
         logoutBtn.appendChild(logoutText);
         logoutBtn.addEventListener('click', async () => {
             closeUserPopover();
+            const prevHomeDir = session.user.homeDir;
             await fetch('/api/auth/logout', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -1194,12 +1446,13 @@ async function mountTopBar() {
             });
             cachedSession = null;
             cachedQuota = null;
+            clearUserUploadFolderOnLogout(prevHomeDir);
             showToast('已退出登录', 'ok');
             mountTopBar();
         });
         popover.appendChild(logoutBtn);
 
-        prefillHomepageFolder(session.user.homeDir);
+        prefillHomepageFolder(session.user.homeDir, { username: session.user.username });
     } else if (isAdmin) {
         addNavItem('/admin-users', '用户管理', US_ICONS.shield);
     } else {
@@ -1454,6 +1707,8 @@ function mountUserLoginPage() {
                 return;
             }
             cachedSession = { valid: true, authType: 'user', user: data.user };
+            setSyncedFolderUser('');
+            syncStoredUploadFolder(data.user.homeDir, data.user.username, true);
             history.pushState({}, '', '/my-files');
             syncRoute();
         } catch {
@@ -1561,6 +1816,8 @@ async function mountUserRegisterPage() {
                 return;
             }
             cachedSession = { valid: true, authType: 'user', user: data.user };
+            setSyncedFolderUser('');
+            syncStoredUploadFolder(data.user.homeDir, data.user.username, true);
             showToast(`注册成功！已分配专属目录：${data.user.homeDir}`, 'ok');
             history.pushState({}, '', '/my-files');
             syncRoute();
@@ -1875,6 +2132,7 @@ async function mountMyFilesPage() {
             body: JSON.stringify({ authType: 'user' }),
         });
         cachedSession = null;
+        clearUserUploadFolderOnLogout(user.homeDir);
         history.pushState({}, '', '/');
         syncRoute();
     });

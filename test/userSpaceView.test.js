@@ -13,6 +13,7 @@ import {
     buildUserUploadUrl,
     isProtectedFolderWarning,
     hasActiveBlockingOverlay,
+    shouldAutoApplyUserFolder,
 } from '../frontend-dist/js/user-space.js';
 
 describe('user-space frontend helpers', () => {
@@ -101,5 +102,18 @@ describe('user-space frontend helpers', () => {
         assert.equal(hasActiveBlockingOverlay(makeRoot([{ getAttribute: () => 'true', offsetWidth: 400, offsetHeight: 400 }])), false);
         assert.equal(hasActiveBlockingOverlay(makeRoot([{ offsetWidth: 0, offsetHeight: 0 }])), false);
         assert.equal(hasActiveBlockingOverlay(makeRoot([{ style: { display: 'block' }, offsetWidth: 360, offsetHeight: 420 }])), true);
+    });
+
+    it('decides when to auto-apply user exclusive upload folder on homepage', () => {
+        assert.equal(shouldAutoApplyUserFolder({ currentValue: '', homeDir: '' }), false);
+        assert.equal(shouldAutoApplyUserFolder({ currentValue: '', homeDir: 'users/alice', alreadySyncedForUser: true }), true);
+        assert.equal(shouldAutoApplyUserFolder({ currentValue: 'public', homeDir: 'users/alice', defaultUploadFolder: 'public', alreadySyncedForUser: false }), true);
+        assert.equal(shouldAutoApplyUserFolder({ currentValue: 'guest_tmp', homeDir: 'users/alice', alreadySyncedForUser: false }), true);
+        assert.equal(shouldAutoApplyUserFolder({ currentValue: 'users/alice', homeDir: 'users/alice', alreadySyncedForUser: false }), false);
+        assert.equal(shouldAutoApplyUserFolder({ currentValue: '/users/alice/sub', homeDir: 'users/alice', alreadySyncedForUser: false }), false);
+        assert.equal(shouldAutoApplyUserFolder({ currentValue: 'shared', homeDir: 'users/alice', defaultUploadFolder: 'public', alreadySyncedForUser: true }), false);
+        assert.equal(shouldAutoApplyUserFolder({ currentValue: 'users/bob', homeDir: 'users/alice', alreadySyncedForUser: true }), true);
+        assert.equal(shouldAutoApplyUserFolder({ currentValue: 'public', homeDir: 'users/alice', defaultUploadFolder: 'public', alreadySyncedForUser: true }), true);
+        assert.equal(shouldAutoApplyUserFolder({ currentValue: '/public', homeDir: 'users/alice', defaultUploadFolder: 'public', alreadySyncedForUser: true }), true);
     });
 });
