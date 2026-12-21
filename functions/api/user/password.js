@@ -61,9 +61,6 @@ export async function onRequest(context) {
 
     const currentPassword = typeof body?.currentPassword === 'string' ? body.currentPassword : '';
     const newPassword = typeof body?.newPassword === 'string' ? body.newPassword : '';
-    if (!currentPassword) {
-        return jsonResponse({ error: '请输入当前密码' }, 400);
-    }
 
     const db = getDatabase(env);
     const registry = await readUserRegistry(db);
@@ -72,9 +69,14 @@ export async function onRequest(context) {
         return jsonResponse({ error: 'User account is disabled or deleted' }, 401);
     }
 
-    const matched = await verifyPassword(currentPassword, user.passwordHash);
-    if (!matched) {
-        return jsonResponse({ error: '当前密码错误' }, 401);
+    if (user.passwordHash) {
+        if (!currentPassword) {
+            return jsonResponse({ error: '请输入当前密码' }, 400);
+        }
+        const matched = await verifyPassword(currentPassword, user.passwordHash);
+        if (!matched) {
+            return jsonResponse({ error: '当前密码错误' }, 401);
+        }
     }
 
     const policyCheck = validatePasswordPolicy(newPassword, user.username);

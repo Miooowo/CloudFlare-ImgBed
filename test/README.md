@@ -30,6 +30,7 @@ npm run check               # lint + typecheck + test + test:registry + test:ser
 | [githubSync.test.js](githubSync.test.js) | GitHub image repository sync diffing and metadata mapping |
 | [guardrails.test.js](guardrails.test.js) | Breaking-update manifest schema, edge imports, route exports, security contracts, test hygiene |
 | [imageProcessing.test.js](imageProcessing.test.js) | Image transform parameter validation, fallback, output headers |
+| [oauth.test.js](oauth.test.js) | Discord/Google/GitHub OAuth provider status, signed state verification, redirect URL safety, username normalization, identity redaction |
 | [read.test.js](read.test.js) | R2 GET/HEAD/Range, redirects, listing pagination/filters, random image compatibility |
 | [runtime.test.js](runtime.test.js) | Runtime markers and fixed project response headers |
 | [update.test.js](update.test.js) | Metadata edits, R2 rename/move, failure source preservation, index consistency |

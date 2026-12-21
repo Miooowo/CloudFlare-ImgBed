@@ -246,6 +246,88 @@ export function hasActiveBlockingOverlay(root) {
 }
 
 /**
+ * 生成专属目录内面包屑导航节点
+ * @param {string} homeDir
+ * @param {string} currentDir
+ * @returns {Array<{ label: string, path: string }>}
+ */
+export function buildFolderBreadcrumbs(homeDir, currentDir) {
+    const normalize = (v) => String(v || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    const home = normalize(homeDir);
+    if (!home) return [];
+    const current = normalize(currentDir) || home;
+    const crumbs = [{ label: '我的根目录', path: home }];
+    if (current === home || !current.startsWith(`${home}/`)) {
+        return crumbs;
+    }
+    const rest = current.slice(home.length + 1).split('/').filter(Boolean);
+    let acc = home;
+    for (const seg of rest) {
+        acc = `${acc}/${seg}`;
+        crumbs.push({ label: seg, path: acc });
+    }
+    return crumbs;
+}
+
+/**
+ * 按指定规则对文件列表排序（纯函数，不修改原数组）
+ * @param {any[]} files
+ * @param {'newest' | 'oldest' | 'name_asc' | 'name_desc' | 'size_desc' | 'size_asc'} [sortBy='newest']
+ * @returns {any[]}
+ */
+export function sortUserFiles(files, sortBy = 'newest') {
+    if (!Array.isArray(files)) return [];
+    const list = [...files];
+    const getName = (item) => String(item?.metadata?.FileName || item?.name?.split('/').pop() || '').toLowerCase();
+    const getTime = (item) => Number(item?.metadata?.TimeStamp || item?.metadata?.UploadTimestamp || 0);
+    const getSize = (item) => {
+        const raw = Number(item?.metadata?.FileSize);
+        return Number.isFinite(raw) ? raw : 0;
+    };
+    list.sort((a, b) => {
+        switch (sortBy) {
+            case 'oldest':
+                return getTime(a) - getTime(b);
+            case 'name_asc':
+                return getName(a).localeCompare(getName(b));
+            case 'name_desc':
+                return getName(b).localeCompare(getName(a));
+            case 'size_desc':
+                return getSize(b) - getSize(a);
+            case 'size_asc':
+                return getSize(a) - getSize(b);
+            case 'newest':
+            default:
+                return getTime(b) - getTime(a);
+        }
+    });
+    return list;
+}
+
+/**
+ * 生成不同格式的图片/文件外链
+ * @param {string} url
+ * @param {string} fileName
+ * @param {'url' | 'md' | 'html' | 'bbcode'} [mode='url']
+ * @returns {string}
+ */
+export function formatLinkByMode(url, fileName, mode = 'url') {
+    const safeUrl = String(url || '');
+    const safeName = String(fileName || 'file');
+    switch (mode) {
+        case 'md':
+            return `![${safeName}](${safeUrl})`;
+        case 'html':
+            return `<img src="${safeUrl}" alt="${safeName.replace(/"/g, '&quot;')}" />`;
+        case 'bbcode':
+            return `[img]${safeUrl}[/img]`;
+        case 'url':
+        default:
+            return safeUrl;
+    }
+}
+
+/**
  * 判断是否应当把主页上传目录自动切换到当前登录用户的专属目录
  * @param {{ currentValue?: string, homeDir?: string, defaultUploadFolder?: string, alreadySyncedForUser?: boolean }} [opts]
  * @returns {boolean}
@@ -818,6 +900,523 @@ html.dark .us-field {
 html.dark .us-hint {
   color: var(--el-text-color-secondary, #a1a1aa);
 }
+.us-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.us-table th {
+  white-space: nowrap;
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--el-text-color-secondary, #59636e);
+}
+html.dark .us-table th {
+  color: var(--el-text-color-secondary, #a1a1aa);
+}
+.us-table td {
+  vertical-align: middle;
+}
+.us-provider-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.us-provider-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  border: 1px solid var(--el-border-color-lighter, #e5e6eb);
+  background: var(--el-fill-color-lighter, #f2f3f5);
+  color: var(--el-text-color-regular, #4e5969);
+  white-space: nowrap;
+}
+html.dark .us-provider-pill {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--el-text-color-regular, #d4d4d8);
+}
+.us-provider-pill svg {
+  width: 12px;
+  height: 12px;
+}
+.us-oauth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0 12px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary, #59636e);
+}
+.us-oauth-divider::before,
+.us-oauth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--el-border-color-lighter, #e5e6eb);
+}
+html.dark .us-oauth-divider::before,
+html.dark .us-oauth-divider::after {
+  background: rgba(255, 255, 255, 0.1);
+}
+.us-oauth-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.us-oauth-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 10px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--glass-border, #d8dce3);
+  background: var(--el-fill-color-lighter, rgba(255, 255, 255, 0.55));
+  color: var(--el-text-color-primary, #1d2129);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+}
+html.dark .us-oauth-btn {
+  border-color: var(--glass-border, #34343a);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--el-text-color-primary, #fafafa);
+}
+.us-oauth-btn:hover:not([aria-disabled="true"]) {
+  border-color: var(--primary-color, #2563eb);
+  background: color-mix(in srgb, var(--primary-color, #2563eb) 10%, transparent);
+  transform: translateY(-1px);
+}
+.us-oauth-btn[aria-disabled="true"] {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+.us-oauth-btn svg {
+  width: 18px;
+  height: 18px;
+}
+.us-oauth-sub {
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--el-text-color-secondary, #86909c);
+}
+.us-fm-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.us-vip-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+}
+.us-breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.us-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--el-text-color-regular, #4e5969);
+  font-size: 13px;
+  cursor: pointer;
+}
+html.dark .us-crumb {
+  color: var(--el-text-color-regular, #d4d4d8);
+}
+.us-crumb:hover {
+  background: color-mix(in srgb, var(--primary-color, #2563eb) 10%, transparent);
+  color: var(--primary-color, #2563eb);
+}
+.us-crumb.is-current {
+  font-weight: 600;
+  color: var(--el-text-color-primary, #1d2129);
+  background: var(--el-fill-color-lighter, #f2f3f5);
+  cursor: default;
+}
+html.dark .us-crumb.is-current {
+  color: #fafafa;
+  background: rgba(255, 255, 255, 0.08);
+}
+.us-crumb-sep {
+  opacity: 0.45;
+  font-size: 12px;
+}
+.us-fm-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.us-fm-toolbar-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.us-view-toggle {
+  display: inline-flex;
+  border: 1px solid var(--glass-border, #d8dce3);
+  border-radius: 9px;
+  overflow: hidden;
+}
+html.dark .us-view-toggle {
+  border-color: var(--glass-border, #34343a);
+}
+.us-view-toggle button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--el-text-color-secondary, #59636e);
+  font-size: 12px;
+  cursor: pointer;
+}
+html.dark .us-view-toggle button {
+  color: var(--el-text-color-secondary, #a1a1aa);
+}
+.us-view-toggle button.is-active {
+  background: var(--primary-color, #2563eb);
+  color: #ffffff;
+}
+html.dark .us-view-toggle button.is-active {
+  background: var(--primary-color, #4a5d9b);
+  color: #ffffff;
+}
+.us-view-toggle svg {
+  width: 14px;
+  height: 14px;
+}
+.us-batch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--primary-color, #2563eb) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--primary-color, #2563eb) 22%, transparent);
+  font-size: 12px;
+}
+.us-dirs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.us-dir-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--el-border-color-lighter, #e5e6eb);
+  background: var(--el-fill-color-lighter, #f7f8fa);
+  color: var(--el-text-color-primary, #1d2129);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, transform 0.12s ease;
+}
+html.dark .us-dir-card {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.09);
+  color: #f4f4f5;
+}
+.us-dir-card:hover {
+  border-color: var(--primary-color, #2563eb);
+  transform: translateY(-1px);
+}
+.us-dir-card span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.us-dir-card svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  color: var(--primary-color, #3b82f6);
+}
+.us-fm-dropzone {
+  position: relative;
+  border-radius: 14px;
+  transition: box-shadow 0.15s ease, border-color 0.15s ease;
+}
+.us-fm-dropzone.is-dragover {
+  outline: 2px dashed var(--primary-color, #2563eb);
+  outline-offset: -4px;
+  background: color-mix(in srgb, var(--primary-color, #2563eb) 6%, transparent);
+}
+.us-fm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(216px, 1fr));
+  gap: 14px;
+}
+.us-fm-card {
+  position: relative;
+  border-radius: 12px;
+  border: 1px solid var(--el-border-color-lighter, #e5e6eb);
+  background: var(--el-fill-color-lighter, #f7f8fa);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+}
+html.dark .us-fm-card {
+  background: #18181b;
+  border-color: #2a2a2e;
+}
+.us-fm-card:hover {
+  border-color: var(--glass-border-hover, #aeb4be);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08);
+  transform: translateY(-1px);
+}
+html.dark .us-fm-card:hover {
+  border-color: #4a4a52;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+}
+.us-fm-card.is-selected {
+  border-color: var(--primary-color, #2563eb);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary-color, #2563eb) 28%, transparent);
+}
+.us-fm-cover {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  background: rgba(128, 128, 128, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: pointer;
+}
+.us-fm-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.2s ease;
+}
+.us-fm-card:hover .us-fm-cover img {
+  transform: scale(1.03);
+}
+.us-fm-cover-fallback {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--el-text-color-secondary, #6b7280);
+  text-transform: uppercase;
+}
+.us-fm-check {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+  cursor: pointer;
+}
+html.dark .us-fm-check {
+  background: rgba(24, 24, 27, 0.82);
+}
+.us-fm-check input {
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+  margin: 0;
+}
+.us-fm-type-tag {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  background: rgba(15, 23, 42, 0.62);
+  color: #f8fafc;
+  backdrop-filter: blur(6px);
+}
+.us-fm-body {
+  padding: 10px 11px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.us-fm-title {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.us-fm-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--el-text-color-secondary, #59636e);
+}
+html.dark .us-fm-meta {
+  color: var(--el-text-color-secondary, #a1a1aa);
+}
+.us-fm-actions {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+  margin-top: 2px;
+}
+.us-fm-actions .us-btn {
+  padding: 5px 4px;
+  font-size: 11px;
+  border-radius: 7px;
+  text-align: center;
+  justify-content: center;
+}
+.us-fm-list-thumb {
+  width: 44px;
+  height: 36px;
+  border-radius: 6px;
+  object-fit: cover;
+  background: rgba(128, 128, 128, 0.12);
+  cursor: pointer;
+  display: block;
+}
+.us-fm-list-thumb-empty {
+  width: 44px;
+  height: 36px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(128, 128, 128, 0.12);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--el-text-color-secondary, #6b7280);
+  cursor: pointer;
+}
+.us-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--el-border-color-lighter, #e5e6eb);
+  font-size: 12px;
+  color: var(--el-text-color-secondary, #59636e);
+}
+html.dark .us-pagination {
+  border-top-color: rgba(255, 255, 255, 0.08);
+  color: var(--el-text-color-secondary, #a1a1aa);
+}
+.us-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 2100;
+  background: rgba(10, 10, 14, 0.82);
+  backdrop-filter: blur(10px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.us-lightbox-panel {
+  width: min(920px, 100%);
+  max-height: 92vh;
+  overflow: auto;
+  background: var(--el-bg-color, #ffffff);
+  color: var(--el-text-color-primary, #1d2129);
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+html.dark .us-lightbox-panel {
+  background: #141418;
+  color: #f4f4f5;
+}
+.us-lightbox-stage {
+  background: rgba(128, 128, 128, 0.1);
+  border-radius: 12px;
+  min-height: 220px;
+  max-height: 58vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.us-lightbox-stage img,
+.us-lightbox-stage video {
+  max-width: 100%;
+  max-height: 58vh;
+  object-fit: contain;
+}
+.us-empty-state {
+  text-align: center;
+  padding: 40px 16px;
+  color: var(--el-text-color-secondary, #59636e);
+  font-size: 13px;
+}
+.us-bind-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--el-border-color-lighter, #e5e6eb);
+}
+html.dark .us-bind-row {
+  border-color: rgba(255, 255, 255, 0.08);
+}
+@media (max-width: 640px) {
+  .us-fm-grid {
+    grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+    gap: 10px;
+  }
+  .us-oauth-grid {
+    grid-template-columns: 1fr;
+  }
+  .us-fm-actions {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
 `;
     document.head.appendChild(style);
 }
@@ -1258,7 +1857,125 @@ const US_ICONS = {
     logout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>',
     shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>',
     refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>',
+    grid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect></svg>',
+    list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>',
+    discord: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.74 19.74 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.1 13.1 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.3 12.3 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.84 19.84 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg>',
+    google: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81z"/></svg>',
+    github: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>',
 };
+
+const OAUTH_META = [
+    { id: 'discord', name: 'Discord' },
+    { id: 'google', name: 'Google' },
+    { id: 'github', name: 'GitHub' },
+];
+
+async function fetchOAuthProviders() {
+    try {
+        const res = await fetch('/api/auth/oauth/providers', { credentials: 'same-origin' });
+        if (!res.ok) return OAUTH_META.map(p => ({ ...p, enabled: false }));
+        const data = await res.json();
+        return Array.isArray(data?.providers) && data.providers.length
+            ? data.providers
+            : OAUTH_META.map(p => ({ ...p, enabled: false }));
+    } catch {
+        return OAUTH_META.map(p => ({ ...p, enabled: false }));
+    }
+}
+
+/**
+ * 渲染登录/注册页下方的第三方登录按钮区
+ * @param {HTMLElement} host
+ * @param {() => string} [getInviteCode]
+ */
+async function renderOAuthLoginSection(host, getInviteCode) {
+    const providers = await fetchOAuthProviders();
+    host.replaceChildren();
+    const divider = document.createElement('div');
+    divider.className = 'us-oauth-divider';
+    divider.textContent = '或使用第三方账号登录';
+    host.appendChild(divider);
+
+    const grid = document.createElement('div');
+    grid.className = 'us-oauth-grid';
+    let anyEnabled = false;
+    for (const p of providers) {
+        if (p.enabled) anyEnabled = true;
+        const btn = document.createElement(p.enabled ? 'a' : 'button');
+        btn.className = 'us-oauth-btn';
+        if (p.enabled) {
+            const a = /** @type {HTMLAnchorElement} */ (btn);
+            a.href = `/api/auth/oauth/${encodeURIComponent(p.id)}`;
+            a.addEventListener('click', (e) => {
+                const invite = getInviteCode ? getInviteCode().trim() : '';
+                if (invite) {
+                    e.preventDefault();
+                    location.href = `/api/auth/oauth/${encodeURIComponent(p.id)}?invite=${encodeURIComponent(invite)}`;
+                }
+            });
+        } else {
+            const b = /** @type {HTMLButtonElement} */ (btn);
+            b.type = 'button';
+            b.setAttribute('aria-disabled', 'true');
+            b.addEventListener('click', () => {
+                showToast(`${p.name} 登录待管理员配置 Client ID / Secret 后启用`, 'error');
+            });
+        }
+        const iconWrap = document.createElement('span');
+        iconWrap.innerHTML = US_ICONS[p.id] || '';
+        const nameSpan = document.createElement('span');
+        nameSpan.textContent = p.name;
+        btn.append(iconWrap, nameSpan);
+        if (!p.enabled) {
+            const sub = document.createElement('span');
+            sub.className = 'us-oauth-sub';
+            sub.textContent = '待配置';
+            btn.appendChild(sub);
+        }
+        grid.appendChild(btn);
+    }
+    host.appendChild(grid);
+
+    if (!anyEnabled) {
+        const note = document.createElement('p');
+        note.className = 'us-hint';
+        note.style.marginTop = '8px';
+        note.style.textAlign = 'center';
+        note.textContent = '管理员在环境变量中配置对应密钥后即可启用一键登录。';
+        host.appendChild(note);
+    }
+}
+
+/**
+ * 格式化时间戳为简短可读时间
+ * @param {any} raw
+ * @returns {string}
+ */
+function formatShortTime(raw) {
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n <= 0) return '-';
+    const d = new Date(n);
+    const pad = (v) => String(v).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/**
+ * 格式化文件体积
+ * @param {any} meta
+ * @returns {string}
+ */
+function formatFileSize(meta) {
+    const bytes = Number(meta?.FileSizeBytes);
+    if (Number.isFinite(bytes) && bytes > 0) {
+        if (bytes < 1024) return `${Math.round(bytes)} B`;
+        if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+        return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+    const mb = Number(meta?.FileSize);
+    if (!Number.isFinite(mb) || mb <= 0) return '-';
+    if (mb < 1) return `${Math.max(1, Math.round(mb * 1024))} KB`;
+    return `${mb.toFixed(2)} MB`;
+}
 
 /** @type {MutationObserver | null} */
 let modalObserver = null;
@@ -1662,6 +2379,13 @@ function createPageRoot() {
 
 function mountUserLoginPage() {
     const root = createPageRoot();
+    const params = new URLSearchParams(location.search);
+    const oauthErr = params.get('oauth_error') || '';
+    if (oauthErr) {
+        params.delete('oauth_error');
+        const nextSearch = params.toString();
+        history.replaceState({}, '', `${location.pathname}${nextSearch ? `?${nextSearch}` : ''}`);
+    }
     root.innerHTML = `
       <div class="us-login-box us-card">
         <h1 class="us-title" style="margin-bottom:8px;">用户登录</h1>
@@ -1684,11 +2408,16 @@ function mountUserLoginPage() {
           </div>
           <p id="us-login-error" class="us-hint" style="color:#dc2626;margin-top:10px;"></p>
         </form>
+        <div id="us-login-oauth"></div>
       </div>
     `;
 
+    const oauthHost = /** @type {HTMLElement} */ (root.querySelector('#us-login-oauth'));
+    renderOAuthLoginSection(oauthHost);
+
     const form = /** @type {HTMLFormElement} */ (root.querySelector('#us-login-form'));
     const errEl = /** @type {HTMLElement} */ (root.querySelector('#us-login-error'));
+    if (oauthErr) errEl.textContent = oauthErr;
     form.addEventListener('submit', async (event) => {
         event.preventDefault();
         errEl.textContent = '';
@@ -1778,14 +2507,27 @@ async function mountUserRegisterPage() {
           </div>
           <p id="us-reg-error" class="us-hint" style="color:#dc2626;margin-top:10px;"></p>
         </form>
+        <div id="us-reg-oauth"></div>
       </div>
     `;
+
+    const regParams = new URLSearchParams(location.search);
+    const oauthRegErr = regParams.get('oauth_error') || '';
+    if (oauthRegErr) {
+        regParams.delete('oauth_error');
+        const nextSearch = regParams.toString();
+        history.replaceState({}, '', `${location.pathname}${nextSearch ? `?${nextSearch}` : ''}`);
+    }
 
     const inviteInput = /** @type {HTMLInputElement} */ (root.querySelector('#us-reg-invite'));
     if (urlInvite) inviteInput.value = urlInvite.trim().toUpperCase();
 
+    const oauthHost = /** @type {HTMLElement} */ (root.querySelector('#us-reg-oauth'));
+    renderOAuthLoginSection(oauthHost, () => inviteInput.value);
+
     const form = /** @type {HTMLFormElement} */ (root.querySelector('#us-register-form'));
     const errEl = /** @type {HTMLElement} */ (root.querySelector('#us-reg-error'));
+    if (oauthRegErr) errEl.textContent = oauthRegErr;
     form.addEventListener('submit', async (event) => {
         event.preventDefault();
         errEl.textContent = '';
@@ -1829,7 +2571,17 @@ async function mountUserRegisterPage() {
 
 async function mountMyFilesPage() {
     const root = createPageRoot();
-    root.innerHTML = '<div class="us-shell"><p>正在加载用户信息...</p></div>';
+    root.innerHTML = '<div class="us-shell"><p class="us-hint">正在加载用户信息...</p></div>';
+
+    const urlParams = new URLSearchParams(location.search);
+    const oauthOk = urlParams.get('oauth_ok') || '';
+    const oauthErr = urlParams.get('oauth_error') || '';
+    if (oauthOk || oauthErr) {
+        urlParams.delete('oauth_ok');
+        urlParams.delete('oauth_error');
+        const nextSearch = urlParams.toString();
+        history.replaceState({}, '', `${location.pathname}${nextSearch ? `?${nextSearch}` : ''}`);
+    }
 
     const meRes = await fetch('/api/user/me', { credentials: 'same-origin' });
     if (meRes.status === 401) {
@@ -1838,92 +2590,250 @@ async function mountMyFilesPage() {
         return;
     }
     const meData = await meRes.json();
-    const user = meData.user;
+    let user = meData.user;
     let currentQuota = meData.uploadQuota || null;
     cachedQuota = currentQuota;
+    cachedSession = { valid: true, authType: 'user', user };
     let currentDir = user.homeDir;
     let searchKeyword = '';
+    let fileTypeFilter = '';
+    /** @type {'newest' | 'oldest' | 'name_asc' | 'name_desc' | 'size_desc' | 'size_asc'} */
+    let sortBy = 'newest';
+    /** @type {'url' | 'md' | 'html' | 'bbcode'} */
+    let linkMode = 'url';
+    /** @type {'grid' | 'list'} */
+    let viewMode = 'grid';
+    try {
+        if (localStorage.getItem('us_myfiles_view') === 'list') viewMode = 'list';
+    } catch {
+        viewMode = 'grid';
+    }
+    const pageSize = 40;
+    let pageIndex = 0;
+    let totalCount = 0;
+    /** @type {any[]} */
+    let currentFiles = [];
     /** @type {Set<string>} */
     const selectedIds = new Set();
 
     root.innerHTML = `
-      <div class="us-shell">
+      <div class="us-shell us-fm-shell">
         <div class="us-header">
           <div class="us-header-left">
             <h1 class="us-title">我的文件</h1>
             <span class="us-badge" id="us-home-badge"></span>
+            <span class="us-badge" id="us-my-quota-badge"></span>
           </div>
           <div class="us-row">
             <a class="us-btn" href="/">主页上传</a>
-            <button type="button" class="us-btn" id="us-toggle-pwd-btn">修改密码</button>
+            <button type="button" class="us-btn" id="us-toggle-settings-btn">账号设置</button>
             <button type="button" class="us-btn" id="us-logout-btn">退出登录</button>
           </div>
         </div>
-        <div class="us-card" id="us-pwd-card" style="display:none;">
-          <strong style="display:block;margin-bottom:8px;">修改密码</strong>
-          <p class="us-hint" style="margin:0 0 12px;">新密码需 8-128 位，至少包含一个字母和一个数字，不能包含用户名，且不能与最近使用过的 6 个密码相同。</p>
-          <form id="us-change-pwd-form" class="us-row">
-            <input id="us-cur-pwd" class="us-input" type="password" placeholder="当前密码" required autocomplete="current-password" />
-            <input id="us-new-pwd" class="us-input" type="password" placeholder="新密码（8-128位）" required minlength="8" maxlength="128" autocomplete="new-password" />
-            <input id="us-confirm-pwd" class="us-input" type="password" placeholder="确认新密码" required minlength="8" maxlength="128" autocomplete="new-password" />
-            <button type="submit" class="us-btn us-btn-primary">保存新密码</button>
-          </form>
-        </div>
-        <div class="us-card" id="us-vip-card">
-          <div class="us-row" style="justify-content:space-between;">
+
+        <div class="us-card" id="us-settings-card" style="display:none;">
+          <div style="display:flex;flex-direction:column;gap:16px;">
             <div>
-              <strong id="us-vip-summary"></strong>
-              <p class="us-hint" id="us-vip-detail" style="margin:6px 0 0;"></p>
+              <strong style="display:block;margin-bottom:6px;" id="us-pwd-heading">修改密码</strong>
+              <p class="us-hint" style="margin:0 0 10px;" id="us-pwd-hint">新密码需 8-128 位，至少包含一个字母和一个数字，不能包含用户名，且不能与最近使用过的 6 个密码相同。</p>
+              <form id="us-change-pwd-form" class="us-row">
+                <input id="us-cur-pwd" class="us-input" type="password" placeholder="当前密码" autocomplete="current-password" />
+                <input id="us-new-pwd" class="us-input" type="password" placeholder="新密码（8-128位）" required minlength="8" maxlength="128" autocomplete="new-password" />
+                <input id="us-confirm-pwd" class="us-input" type="password" placeholder="确认新密码" required minlength="8" maxlength="128" autocomplete="new-password" />
+                <button type="submit" class="us-btn us-btn-primary">保存密码</button>
+              </form>
             </div>
-            <div class="us-row">
-              <span class="us-badge" id="us-my-quota-badge"></span>
-              <code id="us-invite-code" style="padding:4px 8px;border-radius:6px;background:rgba(128,128,128,0.14);"></code>
-              <button type="button" class="us-btn" id="us-copy-code-btn">复制邀请码</button>
-              <button type="button" class="us-btn us-btn-primary" id="us-copy-link-btn">复制邀请链接</button>
+            <div style="border-top:1px solid rgba(128,128,128,0.18);padding-top:14px;">
+              <strong style="display:block;margin-bottom:6px;">第三方登录绑定</strong>
+              <p class="us-hint" style="margin:0 0 10px;">绑定后可用 Discord / Google / GitHub 直接登录当前账号。</p>
+              <div id="us-oauth-bindings" style="display:flex;flex-direction:column;gap:8px;"></div>
             </div>
           </div>
         </div>
-        <div class="us-card">
-          <div class="us-row" style="justify-content:space-between;">
-            <div class="us-row">
-              <input id="us-search-input" class="us-input" placeholder="搜索文件名..." />
-              <button type="button" class="us-btn" id="us-search-btn">搜索</button>
-              <button type="button" class="us-btn" id="us-refresh-btn">刷新</button>
-              <button type="button" class="us-btn" id="us-up-btn">返回上级</button>
-            </div>
-            <div class="us-row">
-              <input id="us-subfolder-input" class="us-input" placeholder="子目录名（可选）" style="width:150px;" />
+
+        <div class="us-card us-vip-bar" id="us-vip-card">
+          <div>
+            <strong id="us-vip-summary"></strong>
+            <span class="us-hint" id="us-vip-detail" style="margin-left:10px;"></span>
+          </div>
+          <div class="us-row">
+            <span class="us-hint">我的邀请码</span>
+            <code id="us-invite-code" style="padding:3px 8px;border-radius:6px;background:rgba(128,128,128,0.14);font-size:12px;"></code>
+            <button type="button" class="us-btn" id="us-copy-code-btn">复制码</button>
+            <button type="button" class="us-btn us-btn-primary" id="us-copy-link-btn">复制邀请链接</button>
+          </div>
+        </div>
+
+        <div class="us-card us-fm-dropzone" id="us-fm-dropzone">
+          <div class="us-fm-toolbar" style="margin-bottom:10px;">
+            <nav class="us-breadcrumb" id="us-breadcrumbs" aria-label="目录路径"></nav>
+            <div class="us-fm-toolbar-group">
+              <input id="us-subfolder-input" class="us-input" placeholder="上传子目录（可选）" style="width:146px;" />
               <label class="us-btn us-btn-primary" style="cursor:pointer;">
                 上传到此目录
                 <input id="us-upload-input" type="file" multiple style="display:none;" />
               </label>
-              <button type="button" class="us-btn us-btn-danger" id="us-batch-delete-btn">批量删除</button>
             </div>
           </div>
-          <p class="us-hint" id="us-current-dir-label" style="margin:10px 0 0;"></p>
-        </div>
-        <div class="us-card">
-          <div id="us-dirs-bar" class="us-row" style="margin-bottom:12px;"></div>
-          <div id="us-files-grid" class="us-grid"></div>
+
+          <div class="us-fm-toolbar" style="margin-bottom:12px;">
+            <div class="us-fm-toolbar-group">
+              <input id="us-search-input" class="us-input" placeholder="搜索文件名..." style="width:190px;" />
+              <button type="button" class="us-btn" id="us-search-btn">搜索</button>
+              <button type="button" class="us-btn" id="us-clear-search-btn" style="display:none;">清除</button>
+              <select id="us-type-filter" class="us-input" aria-label="文件类型">
+                <option value="">全部类型</option>
+                <option value="image">仅图片</option>
+                <option value="video">仅视频</option>
+              </select>
+              <select id="us-sort-select" class="us-input" aria-label="排序方式">
+                <option value="newest">最新上传</option>
+                <option value="oldest">最早上传</option>
+                <option value="name_asc">名称 A-Z</option>
+                <option value="name_desc">名称 Z-A</option>
+                <option value="size_desc">体积从大到小</option>
+                <option value="size_asc">体积从小到大</option>
+              </select>
+              <select id="us-link-mode" class="us-input" aria-label="复制链接格式">
+                <option value="url">链接：URL</option>
+                <option value="md">链接：Markdown</option>
+                <option value="html">链接：HTML</option>
+                <option value="bbcode">链接：BBCode</option>
+              </select>
+            </div>
+            <div class="us-fm-toolbar-group">
+              <div class="us-view-toggle" role="group" aria-label="视图切换">
+                <button type="button" id="us-view-grid" title="网格视图">${US_ICONS.grid}<span>网格</span></button>
+                <button type="button" id="us-view-list" title="列表视图">${US_ICONS.list}<span>列表</span></button>
+              </div>
+              <button type="button" class="us-btn" id="us-refresh-btn">刷新</button>
+            </div>
+          </div>
+
+          <div class="us-batch-bar" id="us-batch-bar" style="margin-bottom:12px;">
+            <div class="us-row">
+              <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+                <input type="checkbox" id="us-select-all-cb" />
+                <span>全选本页</span>
+              </label>
+              <button type="button" class="us-btn" id="us-invert-select-btn" style="padding:3px 8px;font-size:12px;">反选</button>
+              <span id="us-selected-count" class="us-hint">未选择文件</span>
+            </div>
+            <div class="us-row">
+              <button type="button" class="us-btn" id="us-batch-copy-btn" style="padding:4px 9px;font-size:12px;">批量复制链接</button>
+              <button type="button" class="us-btn" id="us-batch-move-btn" style="padding:4px 9px;font-size:12px;">批量移动</button>
+              <button type="button" class="us-btn us-btn-danger" id="us-batch-delete-btn" style="padding:4px 9px;font-size:12px;">批量删除</button>
+            </div>
+          </div>
+
+          <div id="us-dirs-bar" class="us-dirs-grid" style="display:none;"></div>
+          <div id="us-files-container"></div>
+          <div class="us-pagination" id="us-pagination" style="display:none;"></div>
         </div>
       </div>
     `;
 
+    if (oauthOk) showToast(oauthOk, 'ok');
+    if (oauthErr) showToast(oauthErr, 'error');
+
     /** @type {HTMLElement} */ (root.querySelector('#us-home-badge')).textContent = `专属目录：${user.homeDir}`;
     /** @type {HTMLElement} */ (root.querySelector('#us-vip-summary')).textContent = formatVipSummary(user.vip);
-    /** @type {HTMLElement} */ (root.querySelector('#us-vip-detail')).textContent = `已有效邀请 ${user.referralCount || 0} 人 · 邀请规则：VIP1(拉1人→20个/10s) · VIP2(拉4人→25个/8s) · VIP3(拉9人→30个/6s)`;
+    /** @type {HTMLElement} */ (root.querySelector('#us-vip-detail')).textContent = `已邀请 ${user.referralCount || 0} 人 · VIP1(1) / VIP2(4) / VIP3(9)`;
     const inviteCodeText = user.inviteCode || '';
     /** @type {HTMLElement} */ (root.querySelector('#us-invite-code')).textContent = inviteCodeText || '暂无';
     const myQuotaBadge = /** @type {HTMLElement} */ (root.querySelector('#us-my-quota-badge'));
     myQuotaBadge.textContent = formatCooldownLabel(currentQuota);
 
-    const pwdCard = /** @type {HTMLElement} */ (root.querySelector('#us-pwd-card'));
-    root.querySelector('#us-toggle-pwd-btn')?.addEventListener('click', () => {
-        pwdCard.style.display = pwdCard.style.display === 'none' ? 'block' : 'none';
+    const curPwdInput = /** @type {HTMLInputElement} */ (root.querySelector('#us-cur-pwd'));
+    const pwdHeading = /** @type {HTMLElement} */ (root.querySelector('#us-pwd-heading'));
+    function syncPasswordFormState() {
+        const hasPwd = user.hasPassword !== false;
+        pwdHeading.textContent = hasPwd ? '修改密码' : '设置登录密码';
+        curPwdInput.style.display = hasPwd ? '' : 'none';
+        curPwdInput.required = hasPwd;
+    }
+    syncPasswordFormState();
+
+    const settingsCard = /** @type {HTMLElement} */ (root.querySelector('#us-settings-card'));
+    const bindingsHost = /** @type {HTMLElement} */ (root.querySelector('#us-oauth-bindings'));
+    async function renderOAuthBindings() {
+        const providers = await fetchOAuthProviders();
+        const linkedList = Array.isArray(user.oauthProviders) ? user.oauthProviders : [];
+        bindingsHost.replaceChildren();
+        for (const p of providers) {
+            const linked = linkedList.find(item => item.provider === p.id);
+            const row = document.createElement('div');
+            row.className = 'us-bind-row';
+            const left = document.createElement('div');
+            left.className = 'us-row';
+            const pill = document.createElement('span');
+            pill.className = 'us-provider-pill';
+            pill.innerHTML = `${US_ICONS[p.id] || ''}<span>${p.name}</span>`;
+            const status = document.createElement('span');
+            status.className = 'us-hint';
+            status.textContent = linked
+                ? `已绑定：${linked.displayName || linked.username || p.name}`
+                : (p.enabled ? '未绑定' : '未绑定（管理员未配置密钥）');
+            left.append(pill, status);
+
+            const right = document.createElement('div');
+            right.className = 'us-row';
+            if (linked) {
+                const unlinkBtn = document.createElement('button');
+                unlinkBtn.type = 'button';
+                unlinkBtn.className = 'us-btn us-btn-danger';
+                unlinkBtn.textContent = '解绑';
+                unlinkBtn.addEventListener('click', async () => {
+                    if (!confirm(`确认解绑 ${p.name} 账号？`)) return;
+                    const r = await fetch('/api/user/oauth/unlink', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        credentials: 'same-origin',
+                        body: JSON.stringify({ provider: p.id }),
+                    });
+                    const d = await r.json().catch(() => ({}));
+                    if (!r.ok) {
+                        showToast(d.error || '解绑失败', 'error');
+                        return;
+                    }
+                    user = d.user;
+                    showToast(`已解绑 ${p.name}`, 'ok');
+                    renderOAuthBindings();
+                });
+                right.appendChild(unlinkBtn);
+            } else if (p.enabled) {
+                const bindLink = document.createElement('a');
+                bindLink.className = 'us-btn us-btn-primary';
+                bindLink.href = `/api/auth/oauth/${encodeURIComponent(p.id)}?mode=bind&returnTo=/my-files`;
+                bindLink.textContent = '立即绑定';
+                right.appendChild(bindLink);
+            } else {
+                const disabledBtn = document.createElement('button');
+                disabledBtn.type = 'button';
+                disabledBtn.className = 'us-btn';
+                disabledBtn.disabled = true;
+                disabledBtn.style.opacity = '0.5';
+                disabledBtn.textContent = '待配置';
+                right.appendChild(disabledBtn);
+            }
+            row.append(left, right);
+            bindingsHost.appendChild(row);
+        }
+    }
+
+    root.querySelector('#us-toggle-settings-btn')?.addEventListener('click', () => {
+        const opening = settingsCard.style.display === 'none';
+        settingsCard.style.display = opening ? 'block' : 'none';
+        if (opening) renderOAuthBindings();
     });
+    if (oauthOk || oauthErr) {
+        settingsCard.style.display = 'block';
+        renderOAuthBindings();
+    }
+
     root.querySelector('#us-change-pwd-form')?.addEventListener('submit', async (event) => {
         event.preventDefault();
-        const currentPassword = /** @type {HTMLInputElement} */ (root.querySelector('#us-cur-pwd')).value;
+        const currentPassword = curPwdInput.value;
         const newPassword = /** @type {HTMLInputElement} */ (root.querySelector('#us-new-pwd')).value;
         const confirmPassword = /** @type {HTMLInputElement} */ (root.querySelector('#us-confirm-pwd')).value;
         if (newPassword !== confirmPassword) {
@@ -1946,9 +2856,10 @@ async function mountMyFilesPage() {
             showToast(d.error || '修改密码失败', 'error');
             return;
         }
+        user.hasPassword = true;
+        syncPasswordFormState();
         /** @type {HTMLFormElement} */ (event.target).reset();
-        pwdCard.style.display = 'none';
-        showToast(d.message || '密码修改成功', 'ok');
+        showToast(d.message || '密码保存成功', 'ok');
     });
 
     root.querySelector('#us-copy-code-btn')?.addEventListener('click', async () => {
@@ -1963,206 +2874,504 @@ async function mountMyFilesPage() {
         showToast('已复制邀请链接', 'ok');
     });
 
-    const dirLabel = /** @type {HTMLElement} */ (root.querySelector('#us-current-dir-label'));
+    const breadcrumbsEl = /** @type {HTMLElement} */ (root.querySelector('#us-breadcrumbs'));
     const dirsBar = /** @type {HTMLElement} */ (root.querySelector('#us-dirs-bar'));
-    const grid = /** @type {HTMLElement} */ (root.querySelector('#us-files-grid'));
+    const filesContainer = /** @type {HTMLElement} */ (root.querySelector('#us-files-container'));
+    const paginationEl = /** @type {HTMLElement} */ (root.querySelector('#us-pagination'));
+    const selectAllCb = /** @type {HTMLInputElement} */ (root.querySelector('#us-select-all-cb'));
+    const selectedCountEl = /** @type {HTMLElement} */ (root.querySelector('#us-selected-count'));
+    const viewGridBtn = /** @type {HTMLButtonElement} */ (root.querySelector('#us-view-grid'));
+    const viewListBtn = /** @type {HTMLButtonElement} */ (root.querySelector('#us-view-list'));
+    const clearSearchBtn = /** @type {HTMLButtonElement} */ (root.querySelector('#us-clear-search-btn'));
+    const searchInput = /** @type {HTMLInputElement} */ (root.querySelector('#us-search-input'));
+    const dropzone = /** @type {HTMLElement} */ (root.querySelector('#us-fm-dropzone'));
+
+    function syncViewToggle() {
+        viewGridBtn.classList.toggle('is-active', viewMode === 'grid');
+        viewListBtn.classList.toggle('is-active', viewMode === 'list');
+    }
+    syncViewToggle();
+
+    function syncSelectionUI() {
+        const count = selectedIds.size;
+        selectedCountEl.textContent = count > 0 ? `已选 ${count} 个文件` : `本页共 ${currentFiles.length} 个 / 总计 ${totalCount} 个`;
+        selectAllCb.checked = currentFiles.length > 0 && currentFiles.every(f => selectedIds.has(f.name));
+        selectAllCb.indeterminate = count > 0 && !selectAllCb.checked;
+    }
+
+    function renderBreadcrumbs() {
+        breadcrumbsEl.replaceChildren();
+        const crumbs = buildFolderBreadcrumbs(user.homeDir, currentDir);
+        crumbs.forEach((crumb, idx) => {
+            if (idx > 0) {
+                const sep = document.createElement('span');
+                sep.className = 'us-crumb-sep';
+                sep.textContent = '/';
+                breadcrumbsEl.appendChild(sep);
+            }
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = `us-crumb${idx === crumbs.length - 1 ? ' is-current' : ''}`;
+            btn.textContent = crumb.label;
+            if (idx < crumbs.length - 1) {
+                btn.addEventListener('click', () => {
+                    currentDir = crumb.path;
+                    pageIndex = 0;
+                    loadFiles();
+                });
+            }
+            breadcrumbsEl.appendChild(btn);
+        });
+    }
+
+    /**
+     * @param {number} startIndex
+     */
+    function openLightbox(startIndex) {
+        let index = startIndex;
+        const overlay = document.createElement('div');
+        overlay.className = 'us-lightbox';
+        overlay.innerHTML = `
+          <div class="us-lightbox-panel" role="dialog" aria-modal="true">
+            <div class="us-row" style="justify-content:space-between;">
+              <strong id="us-lb-title" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:70%;"></strong>
+              <div class="us-row">
+                <button type="button" class="us-btn" id="us-lb-prev">上一张</button>
+                <button type="button" class="us-btn" id="us-lb-next">下一张</button>
+                <button type="button" class="us-btn" id="us-lb-close">关闭</button>
+              </div>
+            </div>
+            <div class="us-lightbox-stage" id="us-lb-stage"></div>
+            <div class="us-fm-meta" id="us-lb-meta"></div>
+            <div class="us-row" id="us-lb-copy-row"></div>
+          </div>
+        `;
+        const close = () => {
+            document.removeEventListener('keydown', onKey);
+            overlay.remove();
+        };
+        const onKey = (e) => {
+            if (e.key === 'Escape') close();
+            else if (e.key === 'ArrowLeft' && index > 0) {
+                index -= 1;
+                render();
+            } else if (e.key === 'ArrowRight' && index < currentFiles.length - 1) {
+                index += 1;
+                render();
+            }
+        };
+        const render = () => {
+            const item = currentFiles[index];
+            if (!item) return close();
+            const fileId = item.name;
+            const meta = item.metadata || {};
+            const fileName = meta.FileName || fileId.split('/').pop();
+            const fullUrl = `${location.origin}/file/${encodeFileId(fileId)}`;
+            const fileType = String(meta.FileType || '');
+
+            /** @type {HTMLElement} */ (overlay.querySelector('#us-lb-title')).textContent = `${fileName} (${index + 1}/${currentFiles.length})`;
+            const stage = /** @type {HTMLElement} */ (overlay.querySelector('#us-lb-stage'));
+            stage.replaceChildren();
+            if (fileType.startsWith('image/')) {
+                const img = document.createElement('img');
+                img.src = fullUrl;
+                img.alt = fileName;
+                stage.appendChild(img);
+            } else if (fileType.startsWith('video/')) {
+                const video = document.createElement('video');
+                video.src = fullUrl;
+                video.controls = true;
+                stage.appendChild(video);
+            } else {
+                const link = document.createElement('a');
+                link.className = 'us-btn us-btn-primary';
+                link.href = fullUrl;
+                link.target = '_blank';
+                link.rel = 'noopener';
+                link.textContent = '在新标签页打开文件';
+                stage.appendChild(link);
+            }
+
+            /** @type {HTMLElement} */ (overlay.querySelector('#us-lb-meta')).textContent = `${fileId} · ${formatFileSize(meta)} · ${formatShortTime(meta.TimeStamp || meta.UploadTimestamp)}`;
+            /** @type {HTMLButtonElement} */ (overlay.querySelector('#us-lb-prev')).disabled = index <= 0;
+            /** @type {HTMLButtonElement} */ (overlay.querySelector('#us-lb-next')).disabled = index >= currentFiles.length - 1;
+
+            const copyRow = /** @type {HTMLElement} */ (overlay.querySelector('#us-lb-copy-row'));
+            copyRow.replaceChildren();
+            /** @type {Array<{ label: string, mode: 'url' | 'md' | 'html' | 'bbcode' }>} */
+            const modes = [
+                { label: '复制 URL', mode: 'url' },
+                { label: 'Markdown', mode: 'md' },
+                { label: 'HTML', mode: 'html' },
+                { label: 'BBCode', mode: 'bbcode' },
+            ];
+            for (const m of modes) {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = m.mode === 'url' ? 'us-btn us-btn-primary' : 'us-btn';
+                btn.textContent = m.label;
+                btn.addEventListener('click', async () => {
+                    await navigator.clipboard?.writeText(formatLinkByMode(fullUrl, fileName, m.mode));
+                    showToast(`已复制 ${m.label}`, 'ok');
+                });
+                copyRow.appendChild(btn);
+            }
+            const openBtn = document.createElement('a');
+            openBtn.className = 'us-btn';
+            openBtn.href = fullUrl;
+            openBtn.target = '_blank';
+            openBtn.rel = 'noopener';
+            openBtn.textContent = '新窗口打开';
+            copyRow.appendChild(openBtn);
+        };
+
+        overlay.addEventListener('click', (e) => {
+            if (e.target === overlay) close();
+        });
+        overlay.querySelector('#us-lb-close')?.addEventListener('click', close);
+        overlay.querySelector('#us-lb-prev')?.addEventListener('click', () => {
+            if (index > 0) {
+                index -= 1;
+                render();
+            }
+        });
+        overlay.querySelector('#us-lb-next')?.addEventListener('click', () => {
+            if (index < currentFiles.length - 1) {
+                index += 1;
+                render();
+            }
+        });
+        document.addEventListener('keydown', onKey);
+        document.body.appendChild(overlay);
+        render();
+    }
+
+    function bindFileActionButtons(item, copyBtn, renameBtn, moveBtn, delBtn) {
+        const fileId = item.name;
+        const meta = item.metadata || {};
+        const fileName = meta.FileName || fileId.split('/').pop();
+        const fullUrl = `${location.origin}/file/${encodeFileId(fileId)}`;
+
+        copyBtn.addEventListener('click', async () => {
+            await navigator.clipboard?.writeText(formatLinkByMode(fullUrl, fileName, linkMode));
+            showToast(`已复制链接（${linkMode.toUpperCase()}）`, 'ok');
+        });
+        renameBtn.addEventListener('click', async () => {
+            const next = prompt(`输入新路径（必须留在 ${user.homeDir}/ 下）`, fileId);
+            if (!next || next === fileId) return;
+            const r = await fetch(`/api/user/files/rename/${encodeFileId(fileId)}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'same-origin',
+                body: JSON.stringify({ newFileId: next }),
+            });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) showToast(d.message || d.error || '重命名失败');
+            else {
+                showToast('重命名成功', 'ok');
+                loadFiles();
+            }
+        });
+        moveBtn.addEventListener('click', async () => {
+            const target = prompt(`移动到哪个目录（必须留在 ${user.homeDir} 内）`, currentDir);
+            if (!target) return;
+            const dist = resolveUserTargetFolder(user.homeDir, target);
+            const r = await fetch(`/api/user/files/move/${encodeFileId(fileId)}?dist=${encodeURIComponent(dist)}`, {
+                method: 'POST',
+                credentials: 'same-origin',
+            });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) showToast(d.error || '移动失败');
+            else {
+                showToast('移动成功', 'ok');
+                loadFiles();
+            }
+        });
+        delBtn.addEventListener('click', async () => {
+            if (!confirm(`确认删除 ${fileName}？`)) return;
+            const r = await fetch(`/api/user/files/${encodeFileId(fileId)}`, {
+                method: 'DELETE',
+                credentials: 'same-origin',
+            });
+            if (!r.ok) showToast('删除失败');
+            else {
+                showToast('已删除', 'ok');
+                loadFiles();
+            }
+        });
+    }
+
+    function renderFiles() {
+        filesContainer.replaceChildren();
+        syncSelectionUI();
+        if (currentFiles.length === 0) {
+            const empty = document.createElement('div');
+            empty.className = 'us-empty-state';
+            empty.textContent = searchKeyword
+                ? `在当前目录未找到包含「${searchKeyword}」的文件。`
+                : '这个目录里还没有文件，点击「上传到此目录」或直接拖入文件即可上传。';
+            filesContainer.appendChild(empty);
+            return;
+        }
+
+        if (viewMode === 'list') {
+            const wrap = document.createElement('div');
+            wrap.className = 'us-table-wrap';
+            const table = document.createElement('table');
+            table.className = 'us-table';
+            table.innerHTML = '<thead><tr><th style="width:32px;"></th><th style="width:56px;">预览</th><th>文件名</th><th>类型</th><th>体积</th><th>上传时间</th><th>操作</th></tr></thead><tbody></tbody>';
+            const tbody = /** @type {HTMLElement} */ (table.querySelector('tbody'));
+            currentFiles.forEach((item, idx) => {
+                const fileId = item.name;
+                const meta = item.metadata || {};
+                const fileName = meta.FileName || fileId.split('/').pop();
+                const fileType = String(meta.FileType || '');
+                const tr = document.createElement('tr');
+                tr.innerHTML = '<td></td><td></td><td style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></td><td></td><td></td><td style="white-space:nowrap;"></td><td class="us-actions"></td>';
+                const tds = tr.querySelectorAll('td');
+                const cb = document.createElement('input');
+                cb.type = 'checkbox';
+                cb.checked = selectedIds.has(fileId);
+                cb.addEventListener('change', () => {
+                    if (cb.checked) selectedIds.add(fileId);
+                    else selectedIds.delete(fileId);
+                    syncSelectionUI();
+                });
+                tds[0].appendChild(cb);
+
+                if (fileType.startsWith('image/')) {
+                    const img = document.createElement('img');
+                    img.className = 'us-fm-list-thumb';
+                    img.loading = 'lazy';
+                    img.src = `/file/${encodeFileId(fileId)}`;
+                    img.alt = fileName;
+                    img.addEventListener('click', () => openLightbox(idx));
+                    tds[1].appendChild(img);
+                } else {
+                    const badge = document.createElement('div');
+                    badge.className = 'us-fm-list-thumb-empty';
+                    badge.textContent = (fileType.split('/')[1] || 'FILE').slice(0, 4).toUpperCase();
+                    badge.addEventListener('click', () => openLightbox(idx));
+                    tds[1].appendChild(badge);
+                }
+
+                tds[2].textContent = fileName;
+                tds[2].title = fileId;
+                tds[3].textContent = fileType || '-';
+                tds[4].textContent = formatFileSize(meta);
+                tds[5].textContent = formatShortTime(meta.TimeStamp || meta.UploadTimestamp);
+
+                const copyBtn = document.createElement('button');
+                copyBtn.type = 'button';
+                copyBtn.className = 'us-btn';
+                copyBtn.textContent = '复制';
+                const renameBtn = document.createElement('button');
+                renameBtn.type = 'button';
+                renameBtn.className = 'us-btn';
+                renameBtn.textContent = '重命名';
+                const moveBtn = document.createElement('button');
+                moveBtn.type = 'button';
+                moveBtn.className = 'us-btn';
+                moveBtn.textContent = '移动';
+                const delBtn = document.createElement('button');
+                delBtn.type = 'button';
+                delBtn.className = 'us-btn us-btn-danger';
+                delBtn.textContent = '删除';
+                bindFileActionButtons(item, copyBtn, renameBtn, moveBtn, delBtn);
+                tds[6].append(copyBtn, renameBtn, moveBtn, delBtn);
+                tbody.appendChild(tr);
+            });
+            wrap.appendChild(table);
+            filesContainer.appendChild(wrap);
+            return;
+        }
+
+        const grid = document.createElement('div');
+        grid.className = 'us-fm-grid';
+        currentFiles.forEach((item, idx) => {
+            const fileId = item.name;
+            const meta = item.metadata || {};
+            const fileName = meta.FileName || fileId.split('/').pop();
+            const fileType = String(meta.FileType || '');
+            const extLabel = (fileType.split('/')[1] || fileName.split('.').pop() || 'FILE').slice(0, 6).toUpperCase();
+
+            const card = document.createElement('div');
+            card.className = `us-fm-card${selectedIds.has(fileId) ? ' is-selected' : ''}`;
+
+            const cover = document.createElement('div');
+            cover.className = 'us-fm-cover';
+            cover.addEventListener('click', (e) => {
+                if (e.target instanceof HTMLElement && e.target.closest('.us-fm-check')) return;
+                openLightbox(idx);
+            });
+
+            if (fileType.startsWith('image/')) {
+                const img = document.createElement('img');
+                img.loading = 'lazy';
+                img.src = `/file/${encodeFileId(fileId)}`;
+                img.alt = fileName;
+                cover.appendChild(img);
+            } else {
+                const fb = document.createElement('div');
+                fb.className = 'us-fm-cover-fallback';
+                fb.textContent = fileType.startsWith('video/') ? 'VIDEO' : extLabel;
+                cover.appendChild(fb);
+            }
+
+            const checkLabel = document.createElement('label');
+            checkLabel.className = 'us-fm-check';
+            const checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.checked = selectedIds.has(fileId);
+            checkbox.addEventListener('change', () => {
+                if (checkbox.checked) selectedIds.add(fileId);
+                else selectedIds.delete(fileId);
+                card.classList.toggle('is-selected', checkbox.checked);
+                syncSelectionUI();
+            });
+            checkLabel.appendChild(checkbox);
+            cover.appendChild(checkLabel);
+
+            const tag = document.createElement('span');
+            tag.className = 'us-fm-type-tag';
+            tag.textContent = extLabel;
+            cover.appendChild(tag);
+
+            const body = document.createElement('div');
+            body.className = 'us-fm-body';
+            const title = document.createElement('div');
+            title.className = 'us-fm-title';
+            title.textContent = fileName;
+            title.title = fileId;
+
+            const metaLine = document.createElement('div');
+            metaLine.className = 'us-fm-meta';
+            const sizeSpan = document.createElement('span');
+            sizeSpan.textContent = formatFileSize(meta);
+            const timeSpan = document.createElement('span');
+            timeSpan.textContent = formatShortTime(meta.TimeStamp || meta.UploadTimestamp).split(' ')[0];
+            metaLine.append(sizeSpan, timeSpan);
+
+            const actions = document.createElement('div');
+            actions.className = 'us-fm-actions';
+            const copyBtn = document.createElement('button');
+            copyBtn.type = 'button';
+            copyBtn.className = 'us-btn';
+            copyBtn.textContent = '复制';
+            const renameBtn = document.createElement('button');
+            renameBtn.type = 'button';
+            renameBtn.className = 'us-btn';
+            renameBtn.textContent = '改名';
+            const moveBtn = document.createElement('button');
+            moveBtn.type = 'button';
+            moveBtn.className = 'us-btn';
+            moveBtn.textContent = '移动';
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'us-btn us-btn-danger';
+            delBtn.textContent = '删除';
+            bindFileActionButtons(item, copyBtn, renameBtn, moveBtn, delBtn);
+            actions.append(copyBtn, renameBtn, moveBtn, delBtn);
+
+            body.append(title, metaLine, actions);
+            card.append(cover, body);
+            grid.appendChild(card);
+        });
+        filesContainer.appendChild(grid);
+    }
+
+    function renderPagination() {
+        const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+        if (totalCount <= pageSize) {
+            paginationEl.style.display = 'none';
+            return;
+        }
+        paginationEl.style.display = 'flex';
+        paginationEl.replaceChildren();
+        const info = document.createElement('span');
+        info.textContent = `第 ${pageIndex + 1} / ${totalPages} 页 · 共 ${totalCount} 个文件`;
+        const btns = document.createElement('div');
+        btns.className = 'us-row';
+        const prevBtn = document.createElement('button');
+        prevBtn.type = 'button';
+        prevBtn.className = 'us-btn';
+        prevBtn.textContent = '上一页';
+        prevBtn.disabled = pageIndex <= 0;
+        prevBtn.addEventListener('click', () => {
+            if (pageIndex > 0) {
+                pageIndex -= 1;
+                loadFiles();
+            }
+        });
+        const nextBtn = document.createElement('button');
+        nextBtn.type = 'button';
+        nextBtn.className = 'us-btn';
+        nextBtn.textContent = '下一页';
+        nextBtn.disabled = pageIndex >= totalPages - 1;
+        nextBtn.addEventListener('click', () => {
+            if (pageIndex < totalPages - 1) {
+                pageIndex += 1;
+                loadFiles();
+            }
+        });
+        btns.append(prevBtn, nextBtn);
+        paginationEl.append(info, btns);
+    }
 
     async function loadFiles() {
-        dirLabel.textContent = `当前位置：${currentDir}`;
+        renderBreadcrumbs();
         selectedIds.clear();
-        const params = new URLSearchParams({ dir: currentDir, count: '100' });
+        const params = new URLSearchParams({
+            dir: currentDir,
+            start: String(pageIndex * pageSize),
+            count: String(pageSize),
+        });
         if (searchKeyword) params.set('search', searchKeyword);
+        if (fileTypeFilter) params.set('fileType', fileTypeFilter);
+
         const res = await fetch(`/api/user/files?${params.toString()}`, { credentials: 'same-origin' });
         if (!res.ok) {
             showToast('读取文件列表失败');
             return;
         }
         const data = await res.json();
+        totalCount = Number(data.totalCount) || 0;
+        currentFiles = sortUserFiles(data.files || [], sortBy);
+
+        const dirs = Array.isArray(data.directories) ? data.directories : [];
         dirsBar.replaceChildren();
-        for (const dir of (data.directories || [])) {
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'us-btn';
-            btn.textContent = `📁 ${dir}`;
-            btn.addEventListener('click', () => {
-                currentDir = dir.replace(/\/+$/, '');
-                loadFiles();
-            });
-            dirsBar.appendChild(btn);
-        }
-
-        grid.replaceChildren();
-        const files = data.files || [];
-        if (files.length === 0) {
-            const empty = document.createElement('p');
-            empty.className = 'us-hint';
-            empty.textContent = '这个目录里还没有文件。';
-            grid.appendChild(empty);
-            return;
-        }
-
-        for (const item of files) {
-            const fileId = item.name;
-            const meta = item.metadata || {};
-            const card = document.createElement('div');
-            card.className = 'us-file-card';
-
-            if (String(meta.FileType || '').startsWith('image/')) {
-                const img = document.createElement('img');
-                img.className = 'us-thumb';
-                img.loading = 'lazy';
-                img.src = `/file/${encodeFileId(fileId)}`;
-                img.alt = meta.FileName || fileId;
-                card.appendChild(img);
+        if (dirs.length > 0) {
+            dirsBar.style.display = 'grid';
+            for (const dir of dirs) {
+                const cleanDir = String(dir || '').replace(/\/+$/, '');
+                const label = cleanDir.split('/').pop() || cleanDir;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'us-dir-card';
+                btn.title = cleanDir;
+                btn.innerHTML = `${US_ICONS.folder}<span></span>`;
+                /** @type {HTMLElement} */ (btn.querySelector('span')).textContent = label;
+                btn.addEventListener('click', () => {
+                    currentDir = cleanDir;
+                    pageIndex = 0;
+                    loadFiles();
+                });
+                dirsBar.appendChild(btn);
             }
-
-            const titleRow = document.createElement('label');
-            titleRow.className = 'us-file-name';
-            titleRow.style.display = 'flex';
-            titleRow.style.gap = '6px';
-            titleRow.style.alignItems = 'center';
-            const checkbox = document.createElement('input');
-            checkbox.type = 'checkbox';
-            checkbox.addEventListener('change', () => {
-                if (checkbox.checked) selectedIds.add(fileId);
-                else selectedIds.delete(fileId);
-            });
-            const nameSpan = document.createElement('span');
-            nameSpan.textContent = meta.FileName || fileId.split('/').pop();
-            titleRow.append(checkbox, nameSpan);
-            card.appendChild(titleRow);
-
-            const info = document.createElement('div');
-            info.className = 'us-file-meta';
-            info.textContent = `${fileId} · ${meta.FileSize || '0'} MB`;
-            card.appendChild(info);
-
-            const actions = document.createElement('div');
-            actions.className = 'us-actions';
-
-            const copyBtn = document.createElement('button');
-            copyBtn.type = 'button';
-            copyBtn.className = 'us-btn';
-            copyBtn.textContent = '复制链接';
-            copyBtn.addEventListener('click', async () => {
-                const link = `${location.origin}/file/${encodeFileId(fileId)}`;
-                await navigator.clipboard?.writeText(link);
-                showToast('已复制链接', 'ok');
-            });
-
-            const renameBtn = document.createElement('button');
-            renameBtn.type = 'button';
-            renameBtn.className = 'us-btn';
-            renameBtn.textContent = '重命名';
-            renameBtn.addEventListener('click', async () => {
-                const next = prompt(`输入新路径（必须留在 ${user.homeDir}/ 下）`, fileId);
-                if (!next || next === fileId) return;
-                const r = await fetch(`/api/user/files/rename/${encodeFileId(fileId)}`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    credentials: 'same-origin',
-                    body: JSON.stringify({ newFileId: next }),
-                });
-                const d = await r.json().catch(() => ({}));
-                if (!r.ok) showToast(d.message || d.error || '重命名失败');
-                else {
-                    showToast('重命名成功', 'ok');
-                    loadFiles();
-                }
-            });
-
-            const moveBtn = document.createElement('button');
-            moveBtn.type = 'button';
-            moveBtn.className = 'us-btn';
-            moveBtn.textContent = '移动';
-            moveBtn.addEventListener('click', async () => {
-                const target = prompt(`移动到哪个目录（必须留在 ${user.homeDir} 内）`, currentDir);
-                if (!target) return;
-                const dist = resolveUserTargetFolder(user.homeDir, target);
-                const r = await fetch(`/api/user/files/move/${encodeFileId(fileId)}?dist=${encodeURIComponent(dist)}`, {
-                    method: 'POST',
-                    credentials: 'same-origin',
-                });
-                const d = await r.json().catch(() => ({}));
-                if (!r.ok) showToast(d.error || '移动失败');
-                else {
-                    showToast('移动成功', 'ok');
-                    loadFiles();
-                }
-            });
-
-            const delBtn = document.createElement('button');
-            delBtn.type = 'button';
-            delBtn.className = 'us-btn us-btn-danger';
-            delBtn.textContent = '删除';
-            delBtn.addEventListener('click', async () => {
-                if (!confirm(`确认删除 ${fileId}？`)) return;
-                const r = await fetch(`/api/user/files/${encodeFileId(fileId)}`, {
-                    method: 'DELETE',
-                    credentials: 'same-origin',
-                });
-                if (!r.ok) showToast('删除失败');
-                else {
-                    showToast('已删除', 'ok');
-                    loadFiles();
-                }
-            });
-
-            actions.append(copyBtn, renameBtn, moveBtn, delBtn);
-            card.appendChild(actions);
-            grid.appendChild(card);
+        } else {
+            dirsBar.style.display = 'none';
         }
+
+        renderFiles();
+        renderPagination();
     }
 
-    root.querySelector('#us-search-btn')?.addEventListener('click', () => {
-        searchKeyword = /** @type {HTMLInputElement} */ (root.querySelector('#us-search-input')).value.trim();
-        loadFiles();
-    });
-    root.querySelector('#us-refresh-btn')?.addEventListener('click', loadFiles);
-    root.querySelector('#us-up-btn')?.addEventListener('click', () => {
-        if (currentDir === user.homeDir) return;
-        const parent = currentDir.split('/').slice(0, -1).join('/');
-        currentDir = parent.startsWith(user.homeDir) ? parent : user.homeDir;
-        loadFiles();
-    });
-    root.querySelector('#us-logout-btn')?.addEventListener('click', async () => {
-        await fetch('/api/auth/logout', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ authType: 'user' }),
-        });
-        cachedSession = null;
-        clearUserUploadFolderOnLogout(user.homeDir);
-        history.pushState({}, '', '/');
-        syncRoute();
-    });
-    root.querySelector('#us-batch-delete-btn')?.addEventListener('click', async () => {
-        if (selectedIds.size === 0) {
-            showToast('请先勾选要删除的文件');
-            return;
-        }
-        if (!confirm(`确认删除选中的 ${selectedIds.size} 个文件？`)) return;
-        const r = await fetch('/api/user/files/delete-batch', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'same-origin',
-            body: JSON.stringify({ fileIds: [...selectedIds] }),
-        });
-        if (!r.ok) showToast('批量删除失败');
-        else {
-            showToast('批量删除完成', 'ok');
-            loadFiles();
-        }
-    });
-    root.querySelector('#us-upload-input')?.addEventListener('change', async (e) => {
-        const input = /** @type {HTMLInputElement} */ (e.target);
-        const files = [...(input.files || [])];
+    async function uploadFileList(files) {
         if (!files.length) return;
         const freshQuota = await refreshQuota();
         if (freshQuota) currentQuota = freshQuota;
         const limitMsg = validateBatchSelectionCount(files.length, currentQuota, Date.now());
         if (limitMsg) {
-            input.value = '';
             showToast(limitMsg, 'error');
             myQuotaBadge.textContent = formatCooldownLabel(currentQuota);
             return;
@@ -2183,16 +3392,161 @@ async function mountMyFilesPage() {
             if (r.ok) okCount += 1;
             else if (r.status === 429) break;
         }
-        input.value = '';
         const afterQuota = await refreshQuota();
         if (afterQuota) currentQuota = afterQuota;
         myQuotaBadge.textContent = formatCooldownLabel(currentQuota);
         showToast(`上传完成：${okCount}/${files.length}`, okCount === files.length ? 'ok' : 'error');
         loadFiles();
+    }
+
+    const triggerSearch = () => {
+        searchKeyword = searchInput.value.trim();
+        clearSearchBtn.style.display = searchKeyword ? '' : 'none';
+        pageIndex = 0;
+        loadFiles();
+    };
+    root.querySelector('#us-search-btn')?.addEventListener('click', triggerSearch);
+    searchInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            triggerSearch();
+        }
+    });
+    clearSearchBtn.addEventListener('click', () => {
+        searchInput.value = '';
+        triggerSearch();
+    });
+    root.querySelector('#us-type-filter')?.addEventListener('change', (e) => {
+        fileTypeFilter = /** @type {HTMLSelectElement} */ (e.target).value;
+        pageIndex = 0;
+        loadFiles();
+    });
+    root.querySelector('#us-sort-select')?.addEventListener('change', (e) => {
+        sortBy = /** @type {any} */ (/** @type {HTMLSelectElement} */ (e.target).value);
+        currentFiles = sortUserFiles(currentFiles, sortBy);
+        renderFiles();
+    });
+    root.querySelector('#us-link-mode')?.addEventListener('change', (e) => {
+        linkMode = /** @type {any} */ (/** @type {HTMLSelectElement} */ (e.target).value);
+    });
+    viewGridBtn.addEventListener('click', () => {
+        viewMode = 'grid';
+        try { localStorage.setItem('us_myfiles_view', 'grid'); } catch { /* ignore */ }
+        syncViewToggle();
+        renderFiles();
+    });
+    viewListBtn.addEventListener('click', () => {
+        viewMode = 'list';
+        try { localStorage.setItem('us_myfiles_view', 'list'); } catch { /* ignore */ }
+        syncViewToggle();
+        renderFiles();
+    });
+    root.querySelector('#us-refresh-btn')?.addEventListener('click', loadFiles);
+
+    selectAllCb.addEventListener('change', () => {
+        if (selectAllCb.checked) {
+            currentFiles.forEach(f => selectedIds.add(f.name));
+        } else {
+            selectedIds.clear();
+        }
+        renderFiles();
+    });
+    root.querySelector('#us-invert-select-btn')?.addEventListener('click', () => {
+        currentFiles.forEach(f => {
+            if (selectedIds.has(f.name)) selectedIds.delete(f.name);
+            else selectedIds.add(f.name);
+        });
+        renderFiles();
+    });
+    root.querySelector('#us-batch-copy-btn')?.addEventListener('click', async () => {
+        if (selectedIds.size === 0) {
+            showToast('请先勾选要复制链接的文件');
+            return;
+        }
+        const lines = currentFiles
+            .filter(f => selectedIds.has(f.name))
+            .map(f => {
+                const name = f.metadata?.FileName || f.name.split('/').pop();
+                const url = `${location.origin}/file/${encodeFileId(f.name)}`;
+                return formatLinkByMode(url, name, linkMode);
+            });
+        await navigator.clipboard?.writeText(lines.join('\n'));
+        showToast(`已复制 ${lines.length} 条链接`, 'ok');
+    });
+    root.querySelector('#us-batch-move-btn')?.addEventListener('click', async () => {
+        if (selectedIds.size === 0) {
+            showToast('请先勾选要移动的文件');
+            return;
+        }
+        const target = prompt(`批量移动 ${selectedIds.size} 个文件到哪个目录（必须留在 ${user.homeDir} 内）`, currentDir);
+        if (!target) return;
+        const dist = resolveUserTargetFolder(user.homeDir, target);
+        let okCount = 0;
+        for (const id of [...selectedIds]) {
+            const r = await fetch(`/api/user/files/move/${encodeFileId(id)}?dist=${encodeURIComponent(dist)}`, {
+                method: 'POST',
+                credentials: 'same-origin',
+            });
+            if (r.ok) okCount += 1;
+        }
+        showToast(`已移动 ${okCount}/${selectedIds.size} 个文件`, okCount === selectedIds.size ? 'ok' : 'error');
+        loadFiles();
+    });
+    root.querySelector('#us-batch-delete-btn')?.addEventListener('click', async () => {
+        if (selectedIds.size === 0) {
+            showToast('请先勾选要删除的文件');
+            return;
+        }
+        if (!confirm(`确认删除选中的 ${selectedIds.size} 个文件？`)) return;
+        const r = await fetch('/api/user/files/delete-batch', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ fileIds: [...selectedIds] }),
+        });
+        if (!r.ok) showToast('批量删除失败');
+        else {
+            showToast('批量删除完成', 'ok');
+            loadFiles();
+        }
+    });
+
+    root.querySelector('#us-logout-btn')?.addEventListener('click', async () => {
+        await fetch('/api/auth/logout', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ authType: 'user' }),
+        });
+        cachedSession = null;
+        clearUserUploadFolderOnLogout(user.homeDir);
+        history.pushState({}, '', '/');
+        syncRoute();
+    });
+
+    root.querySelector('#us-upload-input')?.addEventListener('change', async (e) => {
+        const input = /** @type {HTMLInputElement} */ (e.target);
+        const files = [...(input.files || [])];
+        input.value = '';
+        await uploadFileList(files);
+    });
+
+    dropzone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropzone.classList.add('is-dragover');
+    });
+    dropzone.addEventListener('dragleave', (e) => {
+        if (e.target === dropzone) dropzone.classList.remove('is-dragover');
+    });
+    dropzone.addEventListener('drop', async (e) => {
+        e.preventDefault();
+        dropzone.classList.remove('is-dragover');
+        const files = [...(e.dataTransfer?.files || [])];
+        await uploadFileList(files);
     });
 
     loadFiles();
 }
+
 
 async function mountAdminUsersPage() {
     const root = createPageRoot();
@@ -2327,9 +3681,11 @@ async function mountAdminUsersPage() {
             return;
         }
 
+        const wrap = document.createElement('div');
+        wrap.className = 'us-table-wrap';
         const table = document.createElement('table');
         table.className = 'us-table';
-        table.innerHTML = '<thead><tr><th>用户名</th><th>专属文件夹</th><th>VIP 等级</th><th>有效拉新</th><th>邀请码</th><th>状态</th><th>创建时间</th><th>操作</th></tr></thead><tbody></tbody>';
+        table.innerHTML = '<thead><tr><th>用户名</th><th>显示名称</th><th>登录方式</th><th>专属文件夹</th><th>VIP 等级</th><th>有效拉新</th><th>邀请码</th><th>状态</th><th>创建时间</th><th>操作</th></tr></thead><tbody></tbody>';
         const tbody = /** @type {HTMLElement} */ (table.querySelector('tbody'));
 
         for (const u of users) {
@@ -2337,25 +3693,45 @@ async function mountAdminUsersPage() {
             const statusText = u.enabled !== false ? '启用' : '已禁用';
             const vipTier = u.vip?.tier || 'VIP0';
             tr.innerHTML = `
+              <td><code style="font-weight:600;"></code></td>
               <td></td>
+              <td><div class="us-provider-pills"></div></td>
               <td><code></code></td>
               <td></td>
               <td></td>
               <td><code></code></td>
               <td></td>
-              <td></td>
+              <td style="white-space:nowrap;"></td>
               <td class="us-actions"></td>
             `;
             const tds = tr.querySelectorAll('td');
-            tds[0].textContent = u.displayName && u.displayName !== u.username ? `${u.username} (${u.displayName})` : u.username;
-            tds[1].querySelector('code').textContent = u.homeDir;
-            tds[2].textContent = `${vipTier} (${u.vip?.maxFiles ?? 15}/${u.vip?.cooldownSec ?? 15}s)`;
-            tds[3].textContent = String(u.referralCount || 0);
-            tds[4].querySelector('code').textContent = u.inviteCode || '-';
-            tds[5].textContent = statusText;
-            tds[6].textContent = formatDate(u.createdAt);
+            tds[0].querySelector('code').textContent = u.username;
+            tds[1].textContent = u.displayName || u.username;
 
-            const actionCell = tds[7];
+            const pillsBox = tds[2].querySelector('.us-provider-pills');
+            if (u.hasPassword !== false) {
+                const localPill = document.createElement('span');
+                localPill.className = 'us-provider-pill';
+                localPill.textContent = '密码';
+                pillsBox.appendChild(localPill);
+            }
+            for (const p of (Array.isArray(u.oauthProviders) ? u.oauthProviders : [])) {
+                const pill = document.createElement('span');
+                pill.className = 'us-provider-pill';
+                const label = OAUTH_META.find(m => m.id === p.provider)?.name || p.provider;
+                pill.title = p.displayName || p.username || label;
+                pill.innerHTML = `${US_ICONS[p.provider] || ''}<span>${label}</span>`;
+                pillsBox.appendChild(pill);
+            }
+
+            tds[3].querySelector('code').textContent = u.homeDir;
+            tds[4].textContent = `${vipTier} (${u.vip?.maxFiles ?? 15}/${u.vip?.cooldownSec ?? 15}s)`;
+            tds[5].textContent = String(u.referralCount || 0);
+            tds[6].querySelector('code').textContent = u.inviteCode || '-';
+            tds[7].textContent = statusText;
+            tds[8].textContent = formatDate(u.createdAt);
+
+            const actionCell = tds[9];
             const refBtn = document.createElement('button');
             refBtn.type = 'button';
             refBtn.className = 'us-btn';
@@ -2439,7 +3815,8 @@ async function mountAdminUsersPage() {
             tbody.appendChild(tr);
         }
 
-        container.replaceChildren(table);
+        wrap.appendChild(table);
+        container.replaceChildren(wrap);
     }
 
     root.querySelector('#us-create-user-form')?.addEventListener('submit', async (e) => {

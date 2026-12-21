@@ -40,6 +40,13 @@ export async function onRequestPost(context) {
             });
         }
 
+        if (!user.passwordHash) {
+            return new Response(JSON.stringify({ error: '该账号通过第三方登录创建，请使用第三方账号登录（登录后可设置密码）' }), {
+                status: 401,
+                headers: { 'Content-Type': 'application/json' },
+            });
+        }
+
         const isValid = await verifyPassword(password, user.passwordHash);
         if (!isValid) {
             return new Response(JSON.stringify({ error: 'Invalid username or password' }), {

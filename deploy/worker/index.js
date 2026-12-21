@@ -18,10 +18,17 @@ import * as mw_random from '../../functions/random/_middleware.js';
 import * as mw_upload from '../../functions/upload/_middleware.js';
 
 // --- 路由模块（自动生成） ---
+import * as apiAuthOauthDiscordCallback from '../../functions/api/auth/oauth/discord/callback.js';
+import * as apiAuthOauthGithubCallback from '../../functions/api/auth/oauth/github/callback.js';
+import * as apiAuthOauthGoogleCallback from '../../functions/api/auth/oauth/google/callback.js';
 import * as apiManageBatchIndexChunk from '../../functions/api/manage/batch/index/chunk.js';
 import * as apiManageBatchIndexConfig from '../../functions/api/manage/batch/index/config.js';
 import * as apiManageBatchIndexFinalize from '../../functions/api/manage/batch/index/finalize.js';
 import * as apiManageBatchRestoreChunk from '../../functions/api/manage/batch/restore/chunk.js';
+import * as apiAuthOauthDiscord from '../../functions/api/auth/oauth/discord.js';
+import * as apiAuthOauthGithub from '../../functions/api/auth/oauth/github.js';
+import * as apiAuthOauthGoogle from '../../functions/api/auth/oauth/google.js';
+import * as apiAuthOauthProviders from '../../functions/api/auth/oauth/providers.js';
 import * as apiManageAiTags from '../../functions/api/manage/ai/tags.js';
 import * as apiManageAiTest from '../../functions/api/manage/ai/test.js';
 import * as apiManageBatchList from '../../functions/api/manage/batch/list.js';
@@ -43,6 +50,7 @@ import * as apiManageTagsApply from '../../functions/api/manage/tags/apply.js';
 import * as apiManageTagsAutocomplete from '../../functions/api/manage/tags/autocomplete.js';
 import * as apiManageTagsBatch from '../../functions/api/manage/tags/batch.js';
 import * as apiUserFilesDeleteBatch from '../../functions/api/user/files/delete-batch.js';
+import * as apiUserOauthUnlink from '../../functions/api/user/oauth/unlink.js';
 import * as apiAuthAdminLogin from '../../functions/api/auth/adminLogin.js';
 import * as apiAuthLogin from '../../functions/api/auth/login.js';
 import * as apiAuthLogout from '../../functions/api/auth/logout.js';
@@ -92,10 +100,17 @@ import { runExpiryCleanupJob } from '../../functions/utils/fileExpiryService.js'
 // ==================== 自动生成的路由表 ====================
 
 const routes = [
+    { path: '/api/auth/oauth/discord/callback', module: apiAuthOauthDiscordCallback, middlewares: [mw_root, mw_api] },
+    { path: '/api/auth/oauth/github/callback', module: apiAuthOauthGithubCallback, middlewares: [mw_root, mw_api] },
+    { path: '/api/auth/oauth/google/callback', module: apiAuthOauthGoogleCallback, middlewares: [mw_root, mw_api] },
     { path: '/api/manage/batch/index/chunk', module: apiManageBatchIndexChunk, middlewares: [mw_root, mw_api, mw_api_manage] },
     { path: '/api/manage/batch/index/config', module: apiManageBatchIndexConfig, middlewares: [mw_root, mw_api, mw_api_manage] },
     { path: '/api/manage/batch/index/finalize', module: apiManageBatchIndexFinalize, middlewares: [mw_root, mw_api, mw_api_manage] },
     { path: '/api/manage/batch/restore/chunk', module: apiManageBatchRestoreChunk, middlewares: [mw_root, mw_api, mw_api_manage] },
+    { path: '/api/auth/oauth/discord', module: apiAuthOauthDiscord, middlewares: [mw_root, mw_api] },
+    { path: '/api/auth/oauth/github', module: apiAuthOauthGithub, middlewares: [mw_root, mw_api] },
+    { path: '/api/auth/oauth/google', module: apiAuthOauthGoogle, middlewares: [mw_root, mw_api] },
+    { path: '/api/auth/oauth/providers', module: apiAuthOauthProviders, middlewares: [mw_root, mw_api] },
     { path: '/api/manage/ai/tags', module: apiManageAiTags, middlewares: [mw_root, mw_api, mw_api_manage] },
     { path: '/api/manage/ai/test', module: apiManageAiTest, middlewares: [mw_root, mw_api, mw_api_manage] },
     { path: '/api/manage/batch/list', module: apiManageBatchList, middlewares: [mw_root, mw_api, mw_api_manage] },
@@ -117,6 +132,7 @@ const routes = [
     { path: '/api/manage/tags/autocomplete', module: apiManageTagsAutocomplete, middlewares: [mw_root, mw_api, mw_api_manage] },
     { path: '/api/manage/tags/batch', module: apiManageTagsBatch, middlewares: [mw_root, mw_api, mw_api_manage] },
     { path: '/api/user/files/delete-batch', module: apiUserFilesDeleteBatch, middlewares: [mw_root, mw_api, mw_api_user] },
+    { path: '/api/user/oauth/unlink', module: apiUserOauthUnlink, middlewares: [mw_root, mw_api, mw_api_user] },
     { path: '/api/auth/adminLogin', module: apiAuthAdminLogin, middlewares: [mw_root, mw_api] },
     { path: '/api/auth/login', module: apiAuthLogin, middlewares: [mw_root, mw_api] },
     { path: '/api/auth/logout', module: apiAuthLogout, middlewares: [mw_root, mw_api] },

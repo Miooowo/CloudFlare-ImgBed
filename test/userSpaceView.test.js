@@ -14,6 +14,9 @@ import {
     isProtectedFolderWarning,
     hasActiveBlockingOverlay,
     shouldAutoApplyUserFolder,
+    buildFolderBreadcrumbs,
+    sortUserFiles,
+    formatLinkByMode,
 } from '../frontend-dist/js/user-space.js';
 
 describe('user-space frontend helpers', () => {
@@ -115,5 +118,27 @@ describe('user-space frontend helpers', () => {
         assert.equal(shouldAutoApplyUserFolder({ currentValue: 'users/bob', homeDir: 'users/alice', alreadySyncedForUser: true }), true);
         assert.equal(shouldAutoApplyUserFolder({ currentValue: 'public', homeDir: 'users/alice', defaultUploadFolder: 'public', alreadySyncedForUser: true }), true);
         assert.equal(shouldAutoApplyUserFolder({ currentValue: '/public', homeDir: 'users/alice', defaultUploadFolder: 'public', alreadySyncedForUser: true }), true);
+    });
+
+    it('builds breadcrumbs, sorts user files, and formats share links', () => {
+        assert.deepEqual(buildFolderBreadcrumbs('users/alice', 'users/alice/photos/2026'), [
+            { label: '我的根目录', path: 'users/alice' },
+            { label: 'photos', path: 'users/alice/photos' },
+            { label: '2026', path: 'users/alice/photos/2026' },
+        ]);
+        const sample = [
+            { name: 'users/alice/b.png', metadata: { FileName: 'b.png', FileSize: '2.5', TimeStamp: 100 } },
+            { name: 'users/alice/a.png', metadata: { FileName: 'a.png', FileSize: '0.5', TimeStamp: 300 } },
+        ];
+        assert.equal(sortUserFiles(sample, 'newest')[0].name, 'users/alice/a.png');
+        assert.equal(sortUserFiles(sample, 'oldest')[0].name, 'users/alice/b.png');
+        assert.equal(sortUserFiles(sample, 'name_asc')[0].name, 'users/alice/a.png');
+        assert.equal(sortUserFiles(sample, 'size_desc')[0].name, 'users/alice/b.png');
+        assert.equal(sortUserFiles(sample, 'size_asc')[0].name, 'users/alice/a.png');
+
+        assert.equal(formatLinkByMode('https://x.com/a.png', 'a.png', 'url'), 'https://x.com/a.png');
+        assert.equal(formatLinkByMode('https://x.com/a.png', 'a.png', 'md'), '![a.png](https://x.com/a.png)');
+        assert.equal(formatLinkByMode('https://x.com/a.png', 'a"b.png', 'html'), '<img src="https://x.com/a.png" alt="a&quot;b.png" />');
+        assert.equal(formatLinkByMode('https://x.com/a.png', 'a.png', 'bbcode'), '[img]https://x.com/a.png[/img]');
     });
 });

@@ -77,6 +77,29 @@ export const DEFAULT_REGISTRY_SETTINGS = {
  */
 
 /**
+ * @typedef {'discord' | 'google' | 'github'} OAuthProviderId
+ */
+
+/**
+ * @typedef {Object} OAuthIdentity
+ * @property {string} id
+ * @property {string} username
+ * @property {string} [displayName]
+ * @property {string} [email]
+ * @property {string} [avatar]
+ * @property {number} linkedAt
+ */
+
+/**
+ * @typedef {Object} PublicOAuthProvider
+ * @property {OAuthProviderId} provider
+ * @property {string} username
+ * @property {string} [displayName]
+ * @property {string} [avatar]
+ * @property {number} [linkedAt]
+ */
+
+/**
  * @typedef {Object} UserRecord
  * @property {string} username
  * @property {string} displayName
@@ -90,6 +113,7 @@ export const DEFAULT_REGISTRY_SETTINGS = {
  * @property {number} [referralCount]
  * @property {string} [registeredIp]
  * @property {string} [lastLoginIp]
+ * @property {Partial<Record<OAuthProviderId, OAuthIdentity>>} [oauth]
  * @property {number} createdAt
  * @property {number} updatedAt
  */
@@ -100,6 +124,8 @@ export const DEFAULT_REGISTRY_SETTINGS = {
  * @property {string} displayName
  * @property {string} homeDir
  * @property {boolean} [enabled]
+ * @property {boolean} [hasPassword]
+ * @property {PublicOAuthProvider[]} [oauthProviders]
  * @property {string} [inviteCode]
  * @property {string | null} [invitedBy]
  * @property {number} [referralCount]
@@ -531,6 +557,96 @@ export async function findUserByUsername(db, username) {
 }
 
 /**
+ * 提取脱敏后的第三方绑定信息列表（绝不暴露邮箱或原始令牌）
+ * @param {UserRecord | null | undefined} user
+ * @returns {PublicOAuthProvider[]}
+ */
+export function listPublicOAuthProviders(user) {
+    const raw = user?.oauth;
+    if (!raw || typeof raw !== 'object') return [];
+    /** @type {OAuthProviderId[]} */
+    const order = ['discord', 'google', 'github'];
+    /** @type {PublicOAuthProvider[]} */
+    const list = [];
+    for (const provider of order) {
+        const entry = raw[provider];
+        if (!entry || typeof entry !== 'object' || !entry.id) continue;
+        list.push({
+            provider,
+            username: String(entry.username || ''),
+            displayName: entry.displayName ? String(entry.displayName) : undefined,
+            avatar: entry.avatar ? String(entry.avatar) : undefined,
+            linkedAt: Number(entry.linkedAt) || undefined,
+        });
+    }
+    return list;
+}
+
+/**
+ * 按第三方平台与平台用户 ID 查找已绑定账号
+ * @param {UserRegistry} registry
+ * @param {OAuthProviderId} provider
+ * @param {string} providerUserId
+ * @returns {UserRecord | null}
+ */
+export function findUserByOAuth(registry, provider, providerUserId) {
+    const targetId = String(providerUserId || '').trim();
+    if (!registry?.users || !provider || !targetId) return null;
+    for (const user of Object.values(registry.users)) {
+        const linked = user?.oauth?.[provider];
+        if (linked && String(linked.id) === targetId) {
+            return user;
+        }
+    }
+    return null;
+}
+
+/**
+ * 将第三方账号名清洗并生成合法且唯一的本地用户名（始终通过 validateNewUsername）
+ * @param {string} rawName
+ * @param {Record<string, UserRecord>} existingUsers
+ * @param {OAuthProviderId} provider
+ * @returns {string}
+ */
+export function buildOAuthUsernameCandidate(rawName, existingUsers = {}, provider = 'github') {
+    let base = String(rawName || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_.-]+/g, '_')
+        .replace(/\.{2,}/g, '.')
+        .replace(/^[-._]+/, '')
+        .replace(/[._-]+$/, '');
+
+    if (base.length < MIN_USERNAME_LENGTH) {
+        const fallback = `${provider}_u`;
+        base = base ? `${base}_${provider}`.slice(0, MAX_USERNAME_LENGTH) : fallback;
+    }
+    base = base.replace(/^[-._]+/, '').replace(/\.+$/, '');
+    if (base.length > MAX_USERNAME_LENGTH) {
+        base = base.slice(0, MAX_USERNAME_LENGTH).replace(/[._-]+$/, '');
+    }
+    if (!validateNewUsername(base).ok) {
+        base = `${provider.slice(0, 3)}_user`;
+    }
+
+    if (!existingUsers[base] && validateNewUsername(base).ok) {
+        return base;
+    }
+
+    for (let i = 2; i < 10000; i++) {
+        const suffix = `_${i}`;
+        const trimmed = base.slice(0, Math.max(MIN_USERNAME_LENGTH, MAX_USERNAME_LENGTH - suffix.length)).replace(/[._-]+$/, '');
+        const candidate = `${trimmed}${suffix}`;
+        if (!existingUsers[candidate] && validateNewUsername(candidate).ok) {
+            return candidate;
+        }
+    }
+
+    const randSuffix = `_${Math.random().toString(36).slice(2, 6)}`;
+    return `${base.slice(0, MAX_USERNAME_LENGTH - randSuffix.length).replace(/[._-]+$/, '')}${randSuffix}`;
+}
+
+/**
  * 脱敏输出用户信息（绝不暴露 passwordHash、registeredIp、lastLoginIp）
  * @param {UserRecord} user
  * @returns {PublicUserInfo}
@@ -542,6 +658,8 @@ export function toPublicUserInfo(user) {
         displayName: user.displayName || user.username,
         homeDir: user.homeDir,
         enabled: user.enabled !== false,
+        hasPassword: Boolean(user.passwordHash),
+        oauthProviders: listPublicOAuthProviders(user),
         inviteCode: user.inviteCode || '',
         invitedBy: user.invitedBy || null,
         referralCount,

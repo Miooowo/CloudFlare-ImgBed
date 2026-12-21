@@ -96,7 +96,11 @@ describe('architecture and documentation guardrails', () => {
 
     it('enforces assertUserOwnsPath on every /api/user/* data route', () => {
         const files = walkFiles(join(ROOT, 'functions/api/user'), file =>
-            file.endsWith('.js') && !file.endsWith('_middleware.js') && !file.endsWith('/me.js') && !file.endsWith('/password.js')
+            file.endsWith('.js')
+            && !file.endsWith('_middleware.js')
+            && !file.endsWith('/me.js')
+            && !file.endsWith('/password.js')
+            && !file.endsWith('/oauth/unlink.js')
         );
         assert.ok(files.length >= 5);
         for (const file of files) {
