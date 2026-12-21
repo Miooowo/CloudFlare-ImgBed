@@ -1,0 +1,30 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": false,
+    "noEmit": true,
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": false,
+    "noImplicitAny": false,
+    "skipLibCheck": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable", "WebWorker"]
+  },
+  "include": [
+    "functions/utils/auth/userSpace.js",
+    "functions/utils/auth/uploadQuota.js",
+    "functions/utils/auth/passwordHash.js",
+    "functions/utils/auth/tokenExpiration.js",
+    "functions/utils/auth/sessionConfig.js",
+    "functions/utils/uploadFormat.js",
+    "functions/utils/fileExpiryHelpers.js",
+    "functions/utils/deleteBatch.js",
+    "functions/utils/projectHeaders.js",
+    "functions/api/auth/register.js",
+    "functions/api/uploadQuota.js",
+    "functions/api/manage/users.js",
+    "functions/api/user/**/*.js",
+    "frontend-dist/js/user-space.js"
+  ]
+}

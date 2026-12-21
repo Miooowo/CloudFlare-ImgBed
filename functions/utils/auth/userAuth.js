@@ -14,14 +14,26 @@ import { authenticate, AUTH_SCOPE } from './authCore.js';
  * @return {Promise<boolean>} 返回是否认证通过
  */
 export async function userAuthCheck(env, url, request, requiredPermission = null) {
-    const result = await authenticate({
+    const result = await userAuthDetail(env, url, request, requiredPermission);
+    return result.authorized;
+}
+
+/**
+ * 客户端用户认证（返回完整认证结果，含具名用户信息）
+ * @param {Object} env - 环境变量
+ * @param {URL} url - 请求的URL
+ * @param {Request} request - 请求对象
+ * @param {string|null} requiredPermission - 如果提供，则进行Token权限验证
+ * @returns {Promise<{authorized: boolean, authType: string|null, user?: Object}>}
+ */
+export async function userAuthDetail(env, url, request, requiredPermission = null) {
+    return await authenticate({
         env,
         request,
         url,
         requiredPermission,
         authScope: AUTH_SCOPE.USER,
     });
-    return result.authorized;
 }
 
 export function UnauthorizedResponse(reason) {

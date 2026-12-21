@@ -11,6 +11,7 @@ import { getDatabase } from '../../utils/databaseAdapter.js';
 import { moderateContent, endUpload, getUploadIp, getIPAddress, sanitizeUploadFolder, createResponse, checkUploadFormat } from '../uploadTools.js';
 import { userAuthCheck, UnauthorizedResponse } from '../../utils/auth/userAuth.js';
 import { resolveUploadExpiry } from '../../utils/fileExpiryService.js';
+import { checkExclusiveFolderUploadAccess } from '../../utils/auth/userSpace.js';
 
 export async function onRequestPost(context) {
     const { request, env, waitUntil } = context;
@@ -42,6 +43,22 @@ export async function onRequestPost(context) {
                 error: 'Invalid fullId: contains illegal path characters'
             }), {
                 status: 400,
+                headers: { 'Content-Type': 'application/json' }
+            });
+        }
+
+        const folderAccess = await checkExclusiveFolderUploadAccess({
+            db: getDatabase(env),
+            request,
+            uploadFolder: fullId.includes('/') ? fullId.split('/').slice(0, -1).join('/') : '',
+            fileName: fileName || fullId,
+        });
+        if (!folderAccess.allowed) {
+            return createResponse(JSON.stringify({
+                code: 'EXCLUSIVE_FOLDER_FORBIDDEN',
+                error: folderAccess.error,
+            }), {
+                status: 403,
                 headers: { 'Content-Type': 'application/json' }
             });
         }

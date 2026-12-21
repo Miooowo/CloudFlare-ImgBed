@@ -21,10 +21,11 @@ const COOKIE_NAMES = {
  * 创建新会话
  * @param {Object} env - 环境变量
  * @param {string} authType - 认证类型 ('admin' | 'user')
- * @param {string} [username] - 用户名（管理员登录时使用）
+ * @param {string} [username] - 用户名（管理员或具名用户登录时使用）
+ * @param {{ homeDir?: string }} [extra] - 附加会话元数据
  * @returns {Promise<{token: string, cookie: string}>}
  */
-export async function createSession(env, authType, username = '') {
+export async function createSession(env, authType, username = '', extra = {}) {
     // 读取安全策略配置
     const securityConfig = await fetchSecurityConfig(env);
     const accessConfig = securityConfig.access || {};
@@ -43,6 +44,9 @@ export async function createSession(env, authType, username = '') {
         createdAt: Date.now(),
         expiresAt: Date.now() + maxAge * 1000,
     };
+    if (extra && typeof extra.homeDir === 'string' && extra.homeDir) {
+        sessionData.homeDir = extra.homeDir;
+    }
 
     const sessionKey = `${SESSION_PREFIX}${token}`;
     const sessionValue = JSON.stringify(sessionData);
@@ -210,6 +214,55 @@ export async function destroySessionsByAuthType(env, authType) {
     return destroyed;
 }
 
+/**
+ * 清除指定具名用户的全部已存储会话
+ * @param {Object} env - 环境变量
+ * @param {string} username - 用户名
+ * @returns {Promise<number>} 清除的会话数量
+ */
+export async function destroySessionsForUsername(env, username) {
+    const normalized = String(username || '').trim().toLowerCase();
+    if (!normalized) return 0;
+
+    const db = getDatabase(env);
+    let destroyed = 0;
+
+    let cursor = undefined;
+    let hasMore = true;
+
+    while (hasMore) {
+        const listOptions = { prefix: SESSION_PREFIX };
+        if (cursor) {
+            listOptions.cursor = cursor;
+        }
+
+        const result = await db.list(listOptions);
+        const keys = result.keys || [];
+
+        for (const key of keys) {
+            try {
+                const sessionStr = await db.get(key.name);
+                if (sessionStr) {
+                    const session = JSON.parse(sessionStr);
+                    if (session.authType === 'user' &&
+                        String(session.username || '').trim().toLowerCase() === normalized) {
+                        await db.delete(key.name);
+                        destroyed++;
+                    }
+                }
+            } catch {
+                await db.delete(key.name);
+                destroyed++;
+            }
+        }
+
+        cursor = result.cursor;
+        hasMore = !result.list_complete && cursor;
+    }
+
+    return destroyed;
+}
+
 function isKvWriteLimit(error) {
     const message = String(error && error.message ? error.message : error);
     return message.includes('limit exceeded');
@@ -251,12 +304,16 @@ async function signSession(securityConfig, sessionData) {
     if (!material) {
         throw new Error('Failed to create session: KV put() limit exceeded for the day.');
     }
-    const payload = bytesToBase64Url(new TextEncoder().encode(JSON.stringify({
+    const body = {
         authType: sessionData.authType,
         username: sessionData.username,
         createdAt: sessionData.createdAt,
         expiresAt: sessionData.expiresAt,
-    })));
+    };
+    if (sessionData.homeDir) {
+        body.homeDir = sessionData.homeDir;
+    }
+    const payload = bytesToBase64Url(new TextEncoder().encode(JSON.stringify(body)));
     const key = await importHmacKey(material);
     const signature = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload)));
     return `s1.${payload}.${bytesToBase64Url(signature)}`;

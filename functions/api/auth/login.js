@@ -2,11 +2,92 @@ import { fetchSecurityConfig } from "../../utils/sysConfig.js";
 import { verifyPassword, rehashIfNeeded } from "../../utils/auth/passwordHash.js";
 import { createSession } from "../../utils/auth/sessionManager.js";
 import { getDatabase } from "../../utils/databaseAdapter.js";
+import {
+    ensureUserInviteCode,
+    findUserByUsername,
+    readUserRegistry,
+    toPublicUserInfo,
+    writeUserRegistry,
+} from "../../utils/auth/userSpace.js";
+import { extractClientIp } from "../../utils/auth/uploadQuota.js";
 
 export async function onRequestPost(context) {
     const { request, env } = context;
 
     const jsonRequest = await request.json();
+
+    // 具名用户登录（用户名 + 密码）
+    if (typeof jsonRequest.username === 'string' && jsonRequest.username.trim() !== '') {
+        const username = jsonRequest.username.trim();
+        const password = typeof jsonRequest.password === 'string' ? jsonRequest.password : '';
+
+        let db;
+        try {
+            db = getDatabase(env);
+        } catch {
+            return new Response(JSON.stringify({ error: 'Database unavailable' }), {
+                status: 503,
+                headers: { 'Content-Type': 'application/json' },
+            });
+        }
+
+        const registry = await readUserRegistry(db);
+        const user = await findUserByUsername(db, username);
+        if (!user || user.enabled === false) {
+            return new Response(JSON.stringify({ error: 'Invalid username or password' }), {
+                status: 401,
+                headers: { 'Content-Type': 'application/json' },
+            });
+        }
+
+        const isValid = await verifyPassword(password, user.passwordHash);
+        if (!isValid) {
+            return new Response(JSON.stringify({ error: 'Invalid username or password' }), {
+                status: 401,
+                headers: { 'Content-Type': 'application/json' },
+            });
+        }
+
+        const regUser = registry.users[user.username] || user;
+        const ensured = ensureUserInviteCode(registry, user.username);
+        const loginIp = extractClientIp(request);
+        let dirty = ensured.changed;
+        if (loginIp && regUser.lastLoginIp !== loginIp) {
+            regUser.lastLoginIp = loginIp;
+            regUser.updatedAt = Date.now();
+            dirty = true;
+        }
+        if (dirty) {
+            try {
+                await writeUserRegistry(db, registry);
+            } catch (error) {
+                console.warn('Failed to update user invite/login metadata:', error);
+            }
+        }
+
+        try {
+            const { cookie } = await createSession(env, 'user', regUser.username, { homeDir: regUser.homeDir });
+            return new Response(JSON.stringify({
+                success: true,
+                authType: 'user',
+                user: toPublicUserInfo(regUser),
+            }), {
+                status: 200,
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Set-Cookie': cookie,
+                },
+            });
+        } catch (error) {
+            console.error('Named user login failed while creating the session:', error);
+            const message = error && error.message ? error.message : 'Failed to create session';
+            return new Response(JSON.stringify({ error: message }), {
+                status: 500,
+                headers: { 'Content-Type': 'application/json' },
+            });
+        }
+    }
+
     const authCode = jsonRequest.authCode;
 
     // 读取安全设置

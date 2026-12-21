@@ -16,6 +16,9 @@ import { fetchUploadConfig } from '../../utils/sysConfig.js';
 import { userAuthCheck, UnauthorizedResponse } from '../../utils/auth/userAuth.js';
 import { buildUniqueFileId, getUploadIp, isBlockedUploadIp, createResponse, checkUploadFormat } from '../uploadTools.js';
 import { resolveUploadExpiry } from '../../utils/fileExpiryService.js';
+import { getDatabase } from '../../utils/databaseAdapter.js';
+import { checkExclusiveFolderUploadAccess } from '../../utils/auth/userSpace.js';
+import { checkAndConsumeUploadQuota, buildCooldownResponse } from '../../utils/auth/uploadQuota.js';
 
 export async function onRequestPost(context) {
     const { request, env } = context;
@@ -47,6 +50,22 @@ export async function onRequestPost(context) {
                 error: 'Missing required fields: fileSize, fileName, sha256, fileSample'
             }), {
                 status: 400,
+                headers: { 'Content-Type': 'application/json' }
+            });
+        }
+
+        const folderAccess = await checkExclusiveFolderUploadAccess({
+            db: getDatabase(env),
+            request,
+            uploadFolder: uploadFolder || url.searchParams.get('uploadFolder') || '',
+            fileName,
+        });
+        if (!folderAccess.allowed) {
+            return createResponse(JSON.stringify({
+                code: 'EXCLUSIVE_FOLDER_FORBIDDEN',
+                error: folderAccess.error,
+            }), {
+                status: 403,
                 headers: { 'Content-Type': 'application/json' }
             });
         }
@@ -108,6 +127,16 @@ export async function onRequestPost(context) {
         const filePath = lastSlashIndex === -1 
             ? `${uniquePrefix}_${fullId}` 
             : `${fullId.substring(0, lastSlashIndex + 1)}${uniquePrefix}_${fullId.substring(lastSlashIndex + 1)}`;
+
+        // 校验并扣减上传额度（仅在获取直传地址时计 1 次，commitUpload 不重复扣减）
+        const quota = await checkAndConsumeUploadQuota({
+            db: getDatabase(env),
+            request,
+            uploadIp,
+        });
+        if (!quota.allowed) {
+            return buildCooldownResponse(quota, createResponse);
+        }
 
         // 获取 LFS 上传信息
         const huggingfaceAPI = new HuggingFaceAPI(hfChannel.token, hfChannel.repo, hfChannel.isPrivate || false);

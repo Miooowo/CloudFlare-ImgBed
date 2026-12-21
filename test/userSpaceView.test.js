@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import {
+    isMyFilesPath,
+    isAdminUsersPath,
+    isUserLoginPath,
+    isUserRegisterPath,
+    validateUsernameInput,
+    validatePasswordInput,
+    formatVipSummary,
+    formatCooldownLabel,
+    validateBatchSelectionCount,
+    resolveUserTargetFolder,
+    buildUserUploadUrl,
+    isProtectedFolderWarning,
+} from '../frontend-dist/js/user-space.js';
+
+describe('user-space frontend helpers', () => {
+    it('recognizes overlay routes accurately', () => {
+        assert.equal(isMyFilesPath('/my-files'), true);
+        assert.equal(isMyFilesPath('/my-files/'), true);
+        assert.equal(isMyFilesPath('/admin-users'), false);
+        assert.equal(isAdminUsersPath('/admin-users'), true);
+        assert.equal(isAdminUsersPath('/admin-users/'), true);
+        assert.equal(isUserLoginPath('/user-login'), true);
+        assert.equal(isUserLoginPath('/login'), false);
+        assert.equal(isUserRegisterPath('/user-register'), true);
+        assert.equal(isUserRegisterPath('/user-register/'), true);
+        assert.equal(isUserRegisterPath('/user-login'), false);
+    });
+
+    it('validates usernames and passwords matching backend rules', () => {
+        assert.match(validateUsernameInput('ab') || '', /3/);
+        assert.match(validateUsernameInput('a'.repeat(17)) || '', /16/);
+        assert.match(validateUsernameInput('-alice') || '', /-/);
+        assert.match(validateUsernameInput('.alice') || '', /\./);
+        assert.match(validateUsernameInput('al..ce') || '', /\.\./);
+        assert.equal(validateUsernameInput('alice.wu'), null);
+        assert.equal(validateUsernameInput('user-01_a'), null);
+
+        assert.match(validatePasswordInput('Abc1234', 'alice') || '', /8/);
+        assert.match(validatePasswordInput('OnlyLetters', 'alice') || '', /字母.*数字/);
+        assert.match(validatePasswordInput('12345678', 'alice') || '', /字母.*数字/);
+        assert.match(validatePasswordInput('myAlice99', 'alice') || '', /用户名/);
+        assert.equal(validatePasswordInput('Str0ngPass!', 'alice'), null);
+    });
+
+    it('formats VIP summaries, cooldown labels, and validates batch selection counts', () => {
+        assert.match(formatVipSummary({ tier: 'VIP1', maxFiles: 20, cooldownSec: 10, nextTier: 'VIP2', invitesNeeded: 2 }), /VIP1.*20.*10.*2.*VIP2/);
+        assert.match(formatVipSummary({ tier: 'VIP3', maxFiles: 30, cooldownSec: 6, nextTier: null, invitesNeeded: 0 }), /已满级/);
+        assert.equal(formatCooldownLabel({ exempt: true, tier: 'admin' }), '管理员（无限上传）');
+        assert.equal(formatCooldownLabel({ tier: 'guest', maxFiles: 1, remaining: 1, cooldownSec: 30, cooldownUntil: 0 }), '访客 1/1 · 30s');
+        assert.equal(formatCooldownLabel({ tier: 'VIP1', maxFiles: 20, remaining: 0, cooldownSec: 10, cooldownUntil: 10_000 }, 2_500), '冷却中 8s');
+        assert.equal(validateBatchSelectionCount(15, { tier: 'VIP0', maxFiles: 15, remaining: 15, cooldownUntil: 0 }, 1000), null);
+        assert.match(validateBatchSelectionCount(16, { tier: 'VIP0', maxFiles: 15, remaining: 15, cooldownUntil: 0 }, 1000) || '', /15.*16/);
+        assert.match(validateBatchSelectionCount(1, { tier: 'guest', maxFiles: 1, remaining: 0, cooldownUntil: 5000 }, 1000) || '', /4 秒/);
+        assert.equal(validateBatchSelectionCount(100, { exempt: true, tier: 'admin' }, 1000), null);
+    });
+
+    it('resolves user target folders safely inside homeDir', () => {
+        assert.equal(resolveUserTargetFolder('users/alice'), 'users/alice');
+        assert.equal(resolveUserTargetFolder('users/alice/', 'photos/2026'), 'users/alice/photos/2026');
+        assert.equal(resolveUserTargetFolder('users/alice', 'users/alice/docs'), 'users/alice/docs');
+        assert.equal(resolveUserTargetFolder('users/alice', '../bob'), 'users/alice/bob');
+    });
+
+    it('builds user upload URLs propagating default upload channel config', () => {
+        assert.equal(buildUserUploadUrl('users/alice'), '/upload?uploadFolder=users%2Falice');
+        assert.equal(
+            buildUserUploadUrl('users/alice', { defaultUploadChannel: 'cfr2' }),
+            '/upload?uploadFolder=users%2Falice&uploadChannel=cfr2'
+        );
+        assert.equal(
+            buildUserUploadUrl('users/alice', { defaultUploadChannel: 's3', defaultChannelName: 'S3_1' }),
+            '/upload?uploadFolder=users%2Falice&uploadChannel=s3&channelName=S3_1'
+        );
+    });
+
+    it('warns when targeting another users exclusive folder but allows own folder and admins', () => {
+        const users = [
+            { username: 'alice', homeDir: 'users/alice' },
+            { username: 'bob', homeDir: 'users/bob' },
+        ];
+        assert.equal(isProtectedFolderWarning('users/alice', { username: 'alice', homeDir: 'users/alice' }, users), null);
+        assert.equal(isProtectedFolderWarning('users/alice', { isAdmin: true }, users), null);
+        assert.equal(isProtectedFolderWarning('shared', { username: 'bob', homeDir: 'users/bob' }, users), null);
+        assert.equal(isProtectedFolderWarning('users/alice2', { username: 'bob', homeDir: 'users/bob' }, users), null);
+        assert.match(
+            isProtectedFolderWarning('users/alice/sub', { username: 'bob', homeDir: 'users/bob' }, users) || '',
+            /alice/
+        );
+    });
+});

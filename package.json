@@ -8,9 +8,13 @@
   ],
   "scripts": {
     "build:info": "node .github/workflows/scripts/build-info.mjs --write-manifest",
-    "ci-test": "concurrently --kill-others \"npm start\" \"wait-on http://localhost:8080 && mocha\"",
-    "ci-test:docker": "concurrently --kill-others \"npm run start:docker\" \"wait-on http://localhost:8080 && mocha\"",
-    "test": "mocha",
+    "ci-test": "concurrently --kill-others \"npm start\" \"wait-on http://localhost:8080 && npm test\"",
+    "ci-test:docker": "concurrently --kill-others \"npm run start:docker\" \"wait-on http://localhost:8080 && npm test\"",
+    "test": "node scripts/run-tests.mjs",
+    "lint": "eslint .",
+    "typecheck": "tsc -p jsconfig.json",
+    "check:guardrails": "mocha test/guardrails.test.js",
+    "check": "npm run lint && npm run typecheck && npm test && npm run test:registry && npm run test:server",
     "test:registry": "node --test test/registry/*.test.mjs",
     "test:server": "node --import ./deploy/server/register.mjs test/smoke/serverImports.mjs && node --import ./deploy/server/register.mjs test/smoke/workerEntry.mjs && node --import ./deploy/server/register.mjs test/smoke/serverHeaders.mjs",
     "start": "npx wrangler pages dev ./frontend-dist --kv \"img_url\" --r2 \"img_r2\" --ip 0.0.0.0 --port 8080 --persist-to ./data",
@@ -21,9 +25,13 @@
     "fast-xml-parser": "^5.3.6"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "concurrently": "^8.2.2",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0",
     "miniflare": "^4.20260708.1",
     "mocha": "^8.1.3",
+    "typescript": "^7.1.2",
     "wait-on": "^7.2.0",
     "wrangler": "^4.24.0"
   }

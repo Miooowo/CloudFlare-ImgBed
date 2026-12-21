@@ -7,6 +7,8 @@ import { CreateMultipartUploadCommand, UploadPartCommand, AbortMultipartUploadCo
 import { getDatabase, checkDatabaseConfig } from '../utils/databaseAdapter.js';
 import { fetchPageConfig } from '../utils/sysConfig.js';
 import { resolveFileType } from '../utils/mimeTypes.js';
+import { checkExclusiveFolderUploadAccess } from '../utils/auth/userSpace.js';
+import { checkAndConsumeUploadQuota, buildCooldownResponse } from '../utils/auth/uploadQuota.js';
 
 // 初始化分块上传
 export async function initializeChunkedUpload(context) {
@@ -28,6 +30,24 @@ export async function initializeChunkedUpload(context) {
         const formatError = checkUploadFormat(originalFileName, context.uploadConfig);
         if (formatError) return formatError;
 
+        const uploadFolder = url.searchParams.get('uploadFolder') || '';
+        const folderAccess = await checkExclusiveFolderUploadAccess({
+            db,
+            request,
+            securityConfig: context.securityConfig,
+            uploadFolder,
+            fileName: originalFileName,
+        });
+        if (!folderAccess.allowed) {
+            return createResponse(JSON.stringify({
+                code: 'EXCLUSIVE_FOLDER_FORBIDDEN',
+                error: folderAccess.error,
+            }), {
+                status: 403,
+                headers: { 'Content-Type': 'application/json' },
+            });
+        }
+
         // 生成唯一的 uploadId
         const timestamp = Date.now();
         const random = Math.random().toString(36).slice(2, 11);
@@ -42,6 +62,17 @@ export async function initializeChunkedUpload(context) {
         if (uploadChannel === 'webdav') {
             return createResponse('Error: WebDAV channel does not support chunked uploads. Please use non-chunked upload within your Cloudflare request body limit.', { status: 400 });
         }
+
+        // 校验并扣减上传额度（仅在初始化时计 1 次，后续分块与合并不重复扣减）
+        const quota = await checkAndConsumeUploadQuota({
+            db,
+            request,
+            securityConfig: context.securityConfig,
+            uploadIp,
+        });
+        if (!quota.allowed) {
+            return buildCooldownResponse(quota, createResponse);
+        }
         // 获取指定的渠道名称
         const channelName = url.searchParams.get('channelName') || '';
 
@@ -53,6 +84,7 @@ export async function initializeChunkedUpload(context) {
             totalChunks,
             uploadChannel,
             channelName,
+            uploadFolder,
             uploadIp,
             ipAddress,
             status: 'initialized',

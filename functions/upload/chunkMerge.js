@@ -7,6 +7,7 @@ import { getDatabase } from '../utils/databaseAdapter.js';
 import { fetchPageConfig } from '../utils/sysConfig.js';
 import { resolveFileType } from '../utils/mimeTypes.js';
 import { resolveUploadExpiry } from '../utils/fileExpiryService.js';
+import { checkExclusiveFolderUploadAccess } from '../utils/auth/userSpace.js';
 
 // 处理分块合并
 export async function handleChunkMerge(context) {
@@ -47,6 +48,24 @@ export async function handleChunkMerge(context) {
 
         const formatError = checkUploadFormat(sessionInfo.originalFileName, context.uploadConfig);
         if (formatError) return formatError;
+
+        const targetFolder = url.searchParams.get('uploadFolder') || sessionInfo.uploadFolder || '';
+        const folderAccess = await checkExclusiveFolderUploadAccess({
+            db,
+            request,
+            securityConfig: context.securityConfig,
+            uploadFolder: targetFolder,
+            fileName: originalFileName,
+        });
+        if (!folderAccess.allowed) {
+            return createResponse(JSON.stringify({
+                code: 'EXCLUSIVE_FOLDER_FORBIDDEN',
+                error: folderAccess.error,
+            }), {
+                status: 403,
+                headers: { 'Content-Type': 'application/json' },
+            });
+        }
 
         // 检查会话是否过期
         if (Date.now() > sessionInfo.expiresAt) {

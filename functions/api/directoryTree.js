@@ -1,6 +1,8 @@
 import { getDirectoryTree } from '../utils/indexManager';
 import { dualAuthCheck } from '../utils/auth/dualAuth';
 import { fetchPageConfig } from '../utils/sysConfig';
+import { getDatabase } from '../utils/databaseAdapter.js';
+import { readUserRegistry, resolveUploadActorFromRequest, filterDirectoryTreeForActor } from '../utils/auth/userSpace.js';
 
 /**
  * 目录树 API 端点
@@ -15,7 +17,7 @@ import { fetchPageConfig } from '../utils/sysConfig';
  * 
  * 权限说明：
  * - 管理端鉴权成功：始终允许访问
- * - 用户端鉴权成功：仅当 showDirectorySuggestions 开启时允许访问
+ * - 用户端鉴权成功：仅当 showDirectorySuggestions 开启时允许访问，并隐藏其他用户的专属目录
  */
 export async function onRequestGet(context) {
     const { env, request } = context;
@@ -43,7 +45,15 @@ export async function onRequestGet(context) {
     }
     
     try {
-        const tree = await getDirectoryTree(context);
+        let tree = await getDirectoryTree(context);
+        if (authResult.authType !== 'admin') {
+            const db = getDatabase(env);
+            const registry = await readUserRegistry(db);
+            const actor = authResult.user
+                ? { isAdmin: false, username: authResult.user.username, homeDir: authResult.user.homeDir }
+                : await resolveUploadActorFromRequest({ db, request, registry });
+            tree = filterDirectoryTreeForActor(tree, registry, actor);
+        }
         const cacheTime = url.searchParams.get('cacheTime') || 60;
         
         return new Response(JSON.stringify({ tree }), {

@@ -16,6 +16,8 @@ import { WebDAVAPI } from "../utils/storage/webdavAPI";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { getDatabase } from '../utils/databaseAdapter.js';
 import { resolveUploadExpiry } from '../utils/fileExpiryService.js';
+import { checkExclusiveFolderUploadAccess } from '../utils/auth/userSpace.js';
+import { checkAndConsumeUploadQuota, buildCooldownResponse } from '../utils/auth/uploadQuota.js';
 
 
 export async function onRequest(context) {  // Contents of context object
@@ -52,6 +54,26 @@ export async function onRequest(context) {  // Contents of context object
         const uploadId = url.searchParams.get('uploadId');
         const totalChunks = parseInt(url.searchParams.get('totalChunks')) || 0;
         return await handleCleanupRequest(context, uploadId, totalChunks);
+    }
+
+    // 提前拦截 URL 参数指向他人专属文件夹的分块/直传请求
+    const requestedFolder = url.searchParams.get('uploadFolder') || '';
+    if (requestedFolder) {
+        const folderAccess = await checkExclusiveFolderUploadAccess({
+            db: getDatabase(env),
+            request,
+            securityConfig,
+            uploadFolder: requestedFolder,
+        });
+        if (!folderAccess.allowed) {
+            return createResponse(JSON.stringify({
+                code: 'EXCLUSIVE_FOLDER_FORBIDDEN',
+                error: folderAccess.error,
+            }), {
+                status: 403,
+                headers: { 'Content-Type': 'application/json' },
+            });
+        }
     }
 
     // 检查是否为初始化分块上传请求
@@ -179,6 +201,24 @@ async function processFileUpload(context, formdata = null) {
     // uploadFolder 已经过 sanitizeUploadFolder 处理，直接使用
     const normalizedFolder = uploadFolder;
 
+    // 防止在文件名中夹带他人专属文件夹路径绕过 URL 参数校验
+    const fileFolderAccess = await checkExclusiveFolderUploadAccess({
+        db: getDatabase(context.env),
+        request,
+        securityConfig: context.securityConfig,
+        uploadFolder: normalizedFolder,
+        fileName: file.name,
+    });
+    if (!fileFolderAccess.allowed) {
+        return createResponse(JSON.stringify({
+            code: 'EXCLUSIVE_FOLDER_FORBIDDEN',
+            error: fileFolderAccess.error,
+        }), {
+            status: 403,
+            headers: { 'Content-Type': 'application/json' },
+        });
+    }
+
     const metadata = {
         FileName: fileName,
         FileType: fileType,
@@ -207,6 +247,17 @@ async function processFileUpload(context, formdata = null) {
     if (expiry.expiresAt) {
         metadata.ExpiresAt = expiry.expiresAt;
         context.fileExpiresAt = expiry.expiresAt;
+    }
+
+    // 校验并扣减上传额度（放在所有参数、权限、目录与格式校验之后，避免失败请求白白扣额度）
+    const quota = await checkAndConsumeUploadQuota({
+        db: getDatabase(context.env),
+        request,
+        securityConfig: context.securityConfig,
+        uploadIp,
+    });
+    if (!quota.allowed) {
+        return buildCooldownResponse(quota, createResponse);
     }
 
     const fileExt = resolveFileExt(fileName, fileType);

@@ -8,6 +8,7 @@ import { validateApiToken } from './tokenValidator.js';
 import { getDatabase } from '../databaseAdapter.js';
 import { verifyPassword } from './passwordHash.js';
 import { validateSession } from './sessionManager.js';
+import { readUserRegistry, normalizeUsername } from './userSpace.js';
 
 /**
  * 认证范围常量
@@ -48,10 +49,10 @@ async function checkAdmin({ env, request, adminConfigured }) {
  * 用户会话/凭据认证
  * 优先级：admin session → user session → authCode
  *
- * @returns {Promise<{authorized: boolean, authType: string|null}|null>}
+ * @returns {Promise<{authorized: boolean, authType: string|null, user?: Object}|null>}
  *          认证通过/失败返回结果，无法判定返回 null
  */
-async function checkUser({ env, request, url, authCodeConfigured, userAuthCode }) {
+async function checkUser({ env, request, url, authCodeConfigured, userAuthCode, db }) {
     // admin session（管理员身份也可访问用户资源）
     const adminSession = await validateSession(env, request, 'admin');
     if (adminSession.valid) {
@@ -61,6 +62,24 @@ async function checkUser({ env, request, url, authCodeConfigured, userAuthCode }
     // user session
     const userSession = await validateSession(env, request, 'user');
     if (userSession.valid) {
+        const sessionUsername = userSession.session?.username;
+        if (sessionUsername) {
+            const registry = await readUserRegistry(db);
+            const normalized = normalizeUsername(sessionUsername);
+            const user = normalized ? registry.users[normalized] : null;
+            if (!user || user.enabled === false) {
+                return UNAUTHORIZED;
+            }
+            return {
+                authorized: true,
+                authType: 'user',
+                user: {
+                    username: user.username,
+                    displayName: user.displayName || user.username,
+                    homeDir: user.homeDir,
+                },
+            };
+        }
         return AUTHORIZED('user');
     }
 
@@ -115,7 +134,7 @@ export async function authenticate({
 
     // --- 会话/凭据验证 ---
     const adminCtx = { env, request, adminConfigured };
-    const userCtx = { env, request, url, authCodeConfigured, userAuthCode };
+    const userCtx = { env, request, url, authCodeConfigured, userAuthCode, db };
 
     if (authScope === AUTH_SCOPE.ADMIN) {
         return (await checkAdmin(adminCtx)) || UNAUTHORIZED;

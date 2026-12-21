@@ -11,6 +11,7 @@
 import * as mw_root from '../../functions/_middleware.js';
 import * as mw_api from '../../functions/api/_middleware.js';
 import * as mw_api_manage from '../../functions/api/manage/_middleware.js';
+import * as mw_api_user from '../../functions/api/user/_middleware.js';
 import * as mw_dav from '../../functions/dav/_middleware.js';
 import * as mw_file from '../../functions/file/_middleware.js';
 import * as mw_random from '../../functions/random/_middleware.js';
@@ -41,9 +42,11 @@ import * as apiManageSysConfigUpload from '../../functions/api/manage/sysConfig/
 import * as apiManageTagsApply from '../../functions/api/manage/tags/apply.js';
 import * as apiManageTagsAutocomplete from '../../functions/api/manage/tags/autocomplete.js';
 import * as apiManageTagsBatch from '../../functions/api/manage/tags/batch.js';
+import * as apiUserFilesDeleteBatch from '../../functions/api/user/files/delete-batch.js';
 import * as apiAuthAdminLogin from '../../functions/api/auth/adminLogin.js';
 import * as apiAuthLogin from '../../functions/api/auth/login.js';
 import * as apiAuthLogout from '../../functions/api/auth/logout.js';
+import * as apiAuthRegister from '../../functions/api/auth/register.js';
 import * as apiAuthResetAuth from '../../functions/api/auth/resetAuth.js';
 import * as apiAuthSessionCheck from '../../functions/api/auth/sessionCheck.js';
 import * as apiBingWallpaper_index from '../../functions/api/bing/wallpaper/index.js';
@@ -52,16 +55,24 @@ import * as apiManageApiTokens from '../../functions/api/manage/apiTokens.js';
 import * as apiManageExpiry from '../../functions/api/manage/expiry.js';
 import * as apiManageList from '../../functions/api/manage/list.js';
 import * as apiManageQuota from '../../functions/api/manage/quota.js';
+import * as apiManageUsers from '../../functions/api/manage/users.js';
 import * as apiPublicList from '../../functions/api/public/list.js';
+import * as apiUserFiles from '../../functions/api/user/files.js';
+import * as apiUserMe from '../../functions/api/user/me.js';
+import * as apiUserPassword from '../../functions/api/user/password.js';
 import * as uploadHuggingfaceCommitUpload from '../../functions/upload/huggingface/commitUpload.js';
 import * as uploadHuggingfaceCompleteMultipart from '../../functions/upload/huggingface/completeMultipart.js';
 import * as uploadHuggingfaceGetUploadUrl from '../../functions/upload/huggingface/getUploadUrl.js';
 import * as apiChannels from '../../functions/api/channels.js';
 import * as apiDirectoryTree from '../../functions/api/directoryTree.js';
 import * as apiFetchRes from '../../functions/api/fetchRes.js';
+import * as apiUploadQuota from '../../functions/api/uploadQuota.js';
 import * as apiUserConfig from '../../functions/api/userConfig.js';
 import * as random_index from '../../functions/random/index.js';
 import * as upload_index from '../../functions/upload/index.js';
+import * as apiUserFilesMetadataCatchAll from '../../functions/api/user/files/metadata/[[path]].js';
+import * as apiUserFilesMoveCatchAll from '../../functions/api/user/files/move/[[path]].js';
+import * as apiUserFilesRenameCatchAll from '../../functions/api/user/files/rename/[[path]].js';
 import * as apiManageBlockCatchAll from '../../functions/api/manage/block/[[path]].js';
 import * as apiManageDeleteCatchAll from '../../functions/api/manage/delete/[[path]].js';
 import * as apiManageMetadataCatchAll from '../../functions/api/manage/metadata/[[path]].js';
@@ -69,6 +80,7 @@ import * as apiManageMoveCatchAll from '../../functions/api/manage/move/[[path]]
 import * as apiManageRenameCatchAll from '../../functions/api/manage/rename/[[path]].js';
 import * as apiManageTagsCatchAll from '../../functions/api/manage/tags/[[path]].js';
 import * as apiManageWhiteCatchAll from '../../functions/api/manage/white/[[path]].js';
+import * as apiUserFilesCatchAll from '../../functions/api/user/files/[[path]].js';
 import * as davCatchAll from '../../functions/dav/[[path]].js';
 import * as fileCatchAll from '../../functions/file/[[path]].js';
 
@@ -104,9 +116,11 @@ const routes = [
     { path: '/api/manage/tags/apply', module: apiManageTagsApply, middlewares: [mw_root, mw_api, mw_api_manage] },
     { path: '/api/manage/tags/autocomplete', module: apiManageTagsAutocomplete, middlewares: [mw_root, mw_api, mw_api_manage] },
     { path: '/api/manage/tags/batch', module: apiManageTagsBatch, middlewares: [mw_root, mw_api, mw_api_manage] },
+    { path: '/api/user/files/delete-batch', module: apiUserFilesDeleteBatch, middlewares: [mw_root, mw_api, mw_api_user] },
     { path: '/api/auth/adminLogin', module: apiAuthAdminLogin, middlewares: [mw_root, mw_api] },
     { path: '/api/auth/login', module: apiAuthLogin, middlewares: [mw_root, mw_api] },
     { path: '/api/auth/logout', module: apiAuthLogout, middlewares: [mw_root, mw_api] },
+    { path: '/api/auth/register', module: apiAuthRegister, middlewares: [mw_root, mw_api] },
     { path: '/api/auth/resetAuth', module: apiAuthResetAuth, middlewares: [mw_root, mw_api] },
     { path: '/api/auth/sessionCheck', module: apiAuthSessionCheck, middlewares: [mw_root, mw_api] },
     { path: '/api/bing/wallpaper', module: apiBingWallpaper_index, middlewares: [mw_root, mw_api] },
@@ -115,16 +129,24 @@ const routes = [
     { path: '/api/manage/expiry', module: apiManageExpiry, middlewares: [mw_root, mw_api, mw_api_manage] },
     { path: '/api/manage/list', module: apiManageList, middlewares: [mw_root, mw_api, mw_api_manage] },
     { path: '/api/manage/quota', module: apiManageQuota, middlewares: [mw_root, mw_api, mw_api_manage] },
+    { path: '/api/manage/users', module: apiManageUsers, middlewares: [mw_root, mw_api, mw_api_manage] },
     { path: '/api/public/list', module: apiPublicList, middlewares: [mw_root, mw_api] },
+    { path: '/api/user/files', module: apiUserFiles, middlewares: [mw_root, mw_api, mw_api_user] },
+    { path: '/api/user/me', module: apiUserMe, middlewares: [mw_root, mw_api, mw_api_user] },
+    { path: '/api/user/password', module: apiUserPassword, middlewares: [mw_root, mw_api, mw_api_user] },
     { path: '/upload/huggingface/commitUpload', module: uploadHuggingfaceCommitUpload, middlewares: [mw_root, mw_upload] },
     { path: '/upload/huggingface/completeMultipart', module: uploadHuggingfaceCompleteMultipart, middlewares: [mw_root, mw_upload] },
     { path: '/upload/huggingface/getUploadUrl', module: uploadHuggingfaceGetUploadUrl, middlewares: [mw_root, mw_upload] },
     { path: '/api/channels', module: apiChannels, middlewares: [mw_root, mw_api] },
     { path: '/api/directoryTree', module: apiDirectoryTree, middlewares: [mw_root, mw_api] },
     { path: '/api/fetchRes', module: apiFetchRes, middlewares: [mw_root, mw_api] },
+    { path: '/api/uploadQuota', module: apiUploadQuota, middlewares: [mw_root, mw_api] },
     { path: '/api/userConfig', module: apiUserConfig, middlewares: [mw_root, mw_api] },
     { path: '/random', module: random_index, middlewares: [mw_root, mw_random] },
     { path: '/upload', module: upload_index, middlewares: [mw_root, mw_upload] },
+    { path: '/api/user/files/metadata/', module: apiUserFilesMetadataCatchAll, middlewares: [mw_root, mw_api, mw_api_user], catchAll: true },
+    { path: '/api/user/files/move/', module: apiUserFilesMoveCatchAll, middlewares: [mw_root, mw_api, mw_api_user], catchAll: true },
+    { path: '/api/user/files/rename/', module: apiUserFilesRenameCatchAll, middlewares: [mw_root, mw_api, mw_api_user], catchAll: true },
     { path: '/api/manage/block/', module: apiManageBlockCatchAll, middlewares: [mw_root, mw_api, mw_api_manage], catchAll: true },
     { path: '/api/manage/delete/', module: apiManageDeleteCatchAll, middlewares: [mw_root, mw_api, mw_api_manage], catchAll: true },
     { path: '/api/manage/metadata/', module: apiManageMetadataCatchAll, middlewares: [mw_root, mw_api, mw_api_manage], catchAll: true },
@@ -132,6 +154,7 @@ const routes = [
     { path: '/api/manage/rename/', module: apiManageRenameCatchAll, middlewares: [mw_root, mw_api, mw_api_manage], catchAll: true },
     { path: '/api/manage/tags/', module: apiManageTagsCatchAll, middlewares: [mw_root, mw_api, mw_api_manage], catchAll: true },
     { path: '/api/manage/white/', module: apiManageWhiteCatchAll, middlewares: [mw_root, mw_api, mw_api_manage], catchAll: true },
+    { path: '/api/user/files/', module: apiUserFilesCatchAll, middlewares: [mw_root, mw_api, mw_api_user], catchAll: true },
     { path: '/dav/', module: davCatchAll, middlewares: [mw_root, mw_dav], catchAll: true },
     { path: '/file/', module: fileCatchAll, middlewares: [mw_root, mw_file], catchAll: true },
 ];

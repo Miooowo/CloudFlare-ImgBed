@@ -384,6 +384,7 @@ app.all('*', async (c, next) => {
 app.use('/*', serveStatic({
     root: './frontend-dist',
     rewriteRequestPath: (path) => path,
+    precompressed: true,
 }));
 
 // 默认返回 index.html（SPA 支持）

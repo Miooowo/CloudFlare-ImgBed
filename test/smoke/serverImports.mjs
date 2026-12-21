@@ -20,6 +20,17 @@ const routes = [
     ['../../functions/api/manage/move/[[path]].js', 'onRequest'],
     ['../../functions/api/manage/expiry.js', 'onRequest'],
     ['../../functions/api/manage/batch/restore/chunk.js', 'onRequestPost'],
+    ['../../functions/api/manage/users.js', 'onRequest'],
+    ['../../functions/api/auth/register.js', 'onRequestPost'],
+    ['../../functions/api/uploadQuota.js', 'onRequestGet'],
+    ['../../functions/api/user/me.js', 'onRequest'],
+    ['../../functions/api/user/password.js', 'onRequest'],
+    ['../../functions/api/user/files.js', 'onRequest'],
+    ['../../functions/api/user/files/[[path]].js', 'onRequest'],
+    ['../../functions/api/user/files/delete-batch.js', 'onRequest'],
+    ['../../functions/api/user/files/rename/[[path]].js', 'onRequest'],
+    ['../../functions/api/user/files/move/[[path]].js', 'onRequest'],
+    ['../../functions/api/user/files/metadata/[[path]].js', 'onRequest'],
     ['../../functions/utils/fileExpiryService.js', 'cleanupExpiredFiles'],
 ];
 
@@ -32,4 +43,9 @@ const middleware = await import('../../functions/api/manage/_middleware.js');
 assert.ok(Array.isArray(middleware.onRequest));
 assert.ok(middleware.onRequest.length > 0);
 assert.ok(middleware.onRequest.every(handler => typeof handler === 'function'));
-console.log(`Server imports passed: ${routes.length} routes and management middleware`);
+
+const userMiddleware = await import('../../functions/api/user/_middleware.js');
+assert.ok(Array.isArray(userMiddleware.onRequest));
+assert.ok(userMiddleware.onRequest.length > 0);
+assert.ok(userMiddleware.onRequest.every(handler => typeof handler === 'function'));
+console.log(`Server imports passed: ${routes.length} routes and management/user middleware`);
