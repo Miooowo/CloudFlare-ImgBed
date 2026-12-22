@@ -283,8 +283,32 @@ export function getImageDimensions(buffer, fileType) {
     }
 }
 
+const VALID_MODERATE_LABELS = new Set(['everyone', 'teen', 'adult']);
+
+export function normalizeClientModerateLabel(rawLabel) {
+    if (typeof rawLabel !== 'string') {
+        return null;
+    }
+    const normalized = rawLabel.trim().toLowerCase();
+    return VALID_MODERATE_LABELS.has(normalized) ? normalized : null;
+}
+
+export function scoreToModerateLabel(score) {
+    const numericScore = Number(score);
+    if (!Number.isFinite(numericScore)) {
+        return 'everyone';
+    }
+    if (numericScore >= 0.9) {
+        return 'adult';
+    }
+    if (numericScore >= 0.7) {
+        return 'teen';
+    }
+    return 'everyone';
+}
+
 // 图像审查
-export async function moderateContent(env, url) {
+export async function moderateContent(env, url, clientLabel = null) {
     const securityConfig = await fetchSecurityConfig(env);
     const uploadModerate = securityConfig.upload.moderate;
 
@@ -328,7 +352,13 @@ export async function moderateContent(env, url) {
 
     // nsfw 渠道
     if (uploadModerate.channel === 'nsfwjs') {
-        const nsfwApiPath = securityConfig.upload.moderate.nsfwApiPath;
+        const nsfwApiPath = String(uploadModerate.nsfwApiPath || '').trim();
+        const fallbackLabel = normalizeClientModerateLabel(clientLabel);
+
+        // 未配置服务端 API 路径时，直接使用浏览器端 nsfwjs 提交的审查标签
+        if (!nsfwApiPath) {
+            return fallbackLabel || 'None';
+        }
 
         try {
             const fetchResponse = await fetch(`${nsfwApiPath}?url=${encodeURIComponent(url)}`);
@@ -337,18 +367,11 @@ export async function moderateContent(env, url) {
             }
             const moderate_data = await fetchResponse.json();
 
-            const score = moderate_data.score || 0;
-            if (score >= 0.9) {
-                label = "adult";
-            } else if (score >= 0.7) {
-                label = "teen";
-            } else {
-                label = "everyone";
-            }
+            label = scoreToModerateLabel(moderate_data.score || 0);
         } catch (error) {
             console.error('Moderate Error:', error);
-            // 将不带审查的图片写入数据库
-            label = "None";
+            // 服务端 API 不可用时，优先回退到浏览器端审查标签
+            label = fallbackLabel || "None";
         }
 
         return label;

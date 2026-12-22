@@ -145,6 +145,7 @@ describe('file expiry', () => {
             const route = await loadFunction('functions/api/userConfig.js', {
                 fetchPageConfig: async () => ({ config: [] }),
                 fetchUploadConfig: async () => ({ fileExpiry }),
+                fetchSecurityConfig: async () => ({ upload: { moderate: { enabled: false } } }),
             });
             return (await route.onRequest(createContext('https://test/api/userConfig'))).json();
         }
