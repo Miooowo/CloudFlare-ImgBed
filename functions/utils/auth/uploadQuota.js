@@ -223,6 +223,123 @@ function evaluateQuotaState(rawState, policy, now) {
     };
 }
 
+/** @type {WeakMap<object, Map<string, Promise<any>>>} */
+const quotaLocks = new WeakMap();
+/** @type {WeakMap<object, Map<string, any>>} */
+const quotaMemoryCache = new WeakMap();
+const QUOTA_MEMORY_MAX_ENTRIES = 512;
+
+/**
+ * @param {any} db
+ * @returns {object | null}
+ */
+function resolveQuotaStoreKey(db) {
+    const raw = db?.db || db;
+    return raw && typeof raw === 'object' ? raw : null;
+}
+
+/**
+ * 按 (db实例, quotaKey) 串行执行并发请求，防止同时选多张图时出现 TOCTOU 竞态绕过
+ * @template T
+ * @param {any} db
+ * @param {string} key
+ * @param {() => Promise<T>} fn
+ * @returns {Promise<T>}
+ */
+async function withQuotaLock(db, key, fn) {
+    const storeKey = resolveQuotaStoreKey(db);
+    if (!storeKey || !key) {
+        return fn();
+    }
+    let keyLocks = quotaLocks.get(storeKey);
+    if (!keyLocks) {
+        keyLocks = new Map();
+        quotaLocks.set(storeKey, keyLocks);
+    }
+    const prev = keyLocks.get(key) || Promise.resolve();
+    /** @type {() => void} */
+    let release = () => {};
+    const current = new Promise(resolve => {
+        release = () => resolve(undefined);
+    });
+    const tail = prev.then(() => current, () => current);
+    keyLocks.set(key, tail);
+
+    await prev.catch(() => {});
+    try {
+        return await fn();
+    } finally {
+        release();
+        if (keyLocks.get(key) === tail) {
+            keyLocks.delete(key);
+        }
+    }
+}
+
+/**
+ * @param {any} db
+ * @param {string} key
+ * @returns {any}
+ */
+function getMemoryQuotaState(db, key) {
+    const storeKey = resolveQuotaStoreKey(db);
+    if (!storeKey || !key) return null;
+    const cache = quotaMemoryCache.get(storeKey);
+    return cache ? (cache.get(key) || null) : null;
+}
+
+/**
+ * @param {any} db
+ * @param {string} key
+ * @param {any} state
+ */
+function setMemoryQuotaState(db, key, state) {
+    const storeKey = resolveQuotaStoreKey(db);
+    if (!storeKey || !key || !state) return;
+    let cache = quotaMemoryCache.get(storeKey);
+    if (!cache) {
+        cache = new Map();
+        quotaMemoryCache.set(storeKey, cache);
+    }
+    if (cache.has(key)) {
+        cache.delete(key);
+    } else if (cache.size >= QUOTA_MEMORY_MAX_ENTRIES) {
+        const oldestKey = cache.keys().next().value;
+        if (oldestKey !== undefined) cache.delete(oldestKey);
+    }
+    cache.set(key, state);
+}
+
+/**
+ * 在数据库状态与同实例内存状态之间选取更新的一份（兜底 KV 最终一致性延迟）
+ * @param {any} dbState
+ * @param {any} memState
+ * @returns {any}
+ */
+function pickFresherQuotaState(dbState, memState) {
+    const hasDb = Boolean(dbState && typeof dbState === 'object');
+    const hasMem = Boolean(memState && typeof memState === 'object');
+    if (!hasDb && !hasMem) return null;
+    if (!hasDb) return memState;
+    if (!hasMem) return dbState;
+
+    const dbLast = Number(dbState.lastUploadAt) || 0;
+    const memLast = Number(memState.lastUploadAt) || 0;
+    if (memLast > dbLast) return memState;
+    if (dbLast > memLast) return dbState;
+
+    const dbCooldown = Number(dbState.cooldownUntil) || 0;
+    const memCooldown = Number(memState.cooldownUntil) || 0;
+    if (memCooldown !== dbCooldown) return memCooldown > dbCooldown ? memState : dbState;
+
+    const dbRemaining = Number(dbState.remaining);
+    const memRemaining = Number(memState.remaining);
+    if (Number.isFinite(memRemaining) && Number.isFinite(dbRemaining)) {
+        return memRemaining <= dbRemaining ? memState : dbState;
+    }
+    return dbState;
+}
+
 /**
  * 读取当前上传额度状态（不扣减额度）
  * @param {{ db: any, actor?: import('./userSpace.js').UploadActor | null, userRecord?: import('./userSpace.js').UserRecord | null, uploadIp?: string, now?: number }} options
@@ -241,17 +358,21 @@ export async function getUploadQuotaStatus({
     }
 
     const key = buildUploadQuotaKey({ actor, uploadIp });
-    if (!key || !db || typeof db.get !== 'function') {
+    if (!key) {
         return evaluateQuotaState(null, policy, now);
     }
 
-    try {
-        const raw = await db.get(key);
-        const parsed = raw ? JSON.parse(raw) : null;
-        return evaluateQuotaState(parsed, policy, now);
-    } catch {
-        return evaluateQuotaState(null, policy, now);
+    let dbState = null;
+    if (db && typeof db.get === 'function') {
+        try {
+            const raw = await db.get(key);
+            dbState = raw ? JSON.parse(raw) : null;
+        } catch {
+            dbState = null;
+        }
     }
+    const memState = getMemoryQuotaState(db, key);
+    return evaluateQuotaState(pickFresherQuotaState(dbState, memState), policy, now);
 }
 
 /**
@@ -306,64 +427,71 @@ export async function checkAndConsumeUploadQuota({
         };
     }
 
-    let rawState = null;
-    if (db && typeof db.get === 'function') {
-        try {
-            const raw = await db.get(key);
-            rawState = raw ? JSON.parse(raw) : null;
-        } catch {
-            rawState = null;
+    return withQuotaLock(db, key, async () => {
+        let dbState = null;
+        if (db && typeof db.get === 'function') {
+            try {
+                const raw = await db.get(key);
+                dbState = raw ? JSON.parse(raw) : null;
+            } catch {
+                dbState = null;
+            }
         }
-    }
+        const rawState = pickFresherQuotaState(dbState, getMemoryQuotaState(db, key));
 
-    const current = evaluateQuotaState(rawState, policy, now);
-    if (current.retryAfterSec > 0) {
-        return {
-            allowed: false,
-            status: 429,
-            code: 'UPLOAD_COOLDOWN',
-            error: `上传冷却中，请 ${current.retryAfterSec} 秒后再试`,
-            tier: current.tier,
-            level: current.level,
-            maxFiles: current.maxFiles,
-            remaining: 0,
-            cooldownSec: current.cooldownSec,
-            cooldownUntil: current.cooldownUntil,
-            retryAfterSec: current.retryAfterSec,
+        const current = evaluateQuotaState(rawState, policy, now);
+        if (current.retryAfterSec > 0) {
+            return {
+                allowed: false,
+                status: 429,
+                code: 'UPLOAD_COOLDOWN',
+                error: `上传冷却中，请 ${current.retryAfterSec} 秒后再试`,
+                tier: current.tier,
+                level: current.level,
+                maxFiles: current.maxFiles,
+                remaining: 0,
+                cooldownSec: current.cooldownSec,
+                cooldownUntil: current.cooldownUntil,
+                retryAfterSec: current.retryAfterSec,
+            };
+        }
+
+        const currentRemaining = current.remaining ?? policy.maxFiles ?? 1;
+        const nextRemaining = Math.max(0, currentRemaining - 1);
+        const cooldownUntil = nextRemaining === 0 ? now + policy.cooldownSec * 1000 : 0;
+        const nextState = {
+            remaining: nextRemaining,
+            maxFiles: policy.maxFiles,
+            cooldownSec: policy.cooldownSec,
+            cooldownUntil,
+            lastUploadAt: now,
         };
-    }
 
-    const currentRemaining = current.remaining ?? policy.maxFiles ?? 1;
-    const nextRemaining = Math.max(0, currentRemaining - 1);
-    const cooldownUntil = nextRemaining === 0 ? now + policy.cooldownSec * 1000 : 0;
+        // 先写入同实例内存状态，确保并发请求与 KV 最终一致性窗口内均能立即看到最新冷却态
+        setMemoryQuotaState(db, key, nextState);
 
-    if (db && typeof db.put === 'function') {
-        try {
-            await db.put(key, JSON.stringify({
-                remaining: nextRemaining,
-                maxFiles: policy.maxFiles,
-                cooldownSec: policy.cooldownSec,
-                cooldownUntil,
-                lastUploadAt: now,
-            }), {
-                expirationTtl: Math.max(policy.cooldownSec * 4, 300),
-            });
-        } catch (error) {
-            // KV 当日写额度耗尽等异常不应直接弄崩正常上传
-            console.warn('Failed to persist upload quota state:', error);
+        if (db && typeof db.put === 'function') {
+            try {
+                await db.put(key, JSON.stringify(nextState), {
+                    expirationTtl: Math.max(policy.cooldownSec * 4, 300),
+                });
+            } catch (error) {
+                // KV 当日写额度耗尽等异常不应直接弄崩正常上传
+                console.warn('Failed to persist upload quota state:', error);
+            }
         }
-    }
 
-    return {
-        allowed: true,
-        tier: policy.tier,
-        level: policy.level,
-        maxFiles: policy.maxFiles,
-        remaining: nextRemaining,
-        cooldownSec: policy.cooldownSec,
-        cooldownUntil,
-        retryAfterSec: cooldownUntil ? policy.cooldownSec : 0,
-    };
+        return {
+            allowed: true,
+            tier: policy.tier,
+            level: policy.level,
+            maxFiles: policy.maxFiles,
+            remaining: nextRemaining,
+            cooldownSec: policy.cooldownSec,
+            cooldownUntil,
+            retryAfterSec: cooldownUntil ? policy.cooldownSec : 0,
+        };
+    });
 }
 
 /**

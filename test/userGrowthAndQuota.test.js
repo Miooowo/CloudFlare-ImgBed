@@ -11,7 +11,7 @@ import {
     resolveUserVipPolicy,
     writeUserRegistry,
 } from '../functions/utils/auth/userSpace.js';
-import { checkAndConsumeUploadQuota } from '../functions/utils/auth/uploadQuota.js';
+import { checkAndConsumeUploadQuota, getUploadQuotaStatus } from '../functions/utils/auth/uploadQuota.js';
 import { png } from './helpers/files.js';
 
 function cookieHeaderFrom(response) {
@@ -374,5 +374,84 @@ describe('self-registration, invite VIP tiers, and upload quota/cooldown', () =>
         assert.equal(checkBody.registrationMode, 'open');
         assert.equal(checkBody.user.vip.tier, 'VIP0');
         assert.equal(checkBody.uploadQuota.maxFiles, 15);
+    });
+
+    it('blocks concurrent burst uploads from the same guest IP (6 simultaneous -> 1 allowed, 5 return 429)', async () => {
+        const guest = { isAdmin: false, username: '', homeDir: '' };
+        const t0 = 2_000_000;
+        const slowDb = {
+            store: new Map(),
+            async get(k) {
+                await new Promise(r => setTimeout(r, 15));
+                return this.store.get(k) ?? null;
+            },
+            async put(k, v) {
+                await new Promise(r => setTimeout(r, 15));
+                this.store.set(k, v);
+            },
+        };
+
+        const results = await Promise.all(
+            Array.from({ length: 6 }, () =>
+                checkAndConsumeUploadQuota({
+                    db: slowDb,
+                    actor: guest,
+                    uploadIp: '198.51.100.99',
+                    now: t0,
+                })
+            )
+        );
+        const allowed = results.filter(r => r.allowed);
+        const blocked = results.filter(r => !r.allowed);
+        assert.equal(allowed.length, 1);
+        assert.equal(blocked.length, 5);
+        for (const item of blocked) {
+            assert.equal(item.status, 429);
+            assert.equal(item.code, 'UPLOAD_COOLDOWN');
+            assert.equal(item.retryAfterSec, 30);
+        }
+    });
+
+    it('enforces cooldown during KV eventual-consistency stale reads via isolate memory cache', async () => {
+        const guest = { isAdmin: false, username: '', homeDir: '' };
+        const t0 = 3_000_000;
+        const staleKvDb = {
+            async get() {
+                // Simulate Cloudflare KV returning stale null right after put()
+                return null;
+            },
+            async put() {
+                // Accepted asynchronously but not yet visible to get()
+            },
+        };
+
+        const first = await checkAndConsumeUploadQuota({
+            db: staleKvDb,
+            actor: guest,
+            uploadIp: '198.51.100.88',
+            now: t0,
+        });
+        assert.equal(first.allowed, true);
+        assert.equal(first.remaining, 0);
+
+        const second = await checkAndConsumeUploadQuota({
+            db: staleKvDb,
+            actor: guest,
+            uploadIp: '198.51.100.88',
+            now: t0 + 2_000,
+        });
+        assert.equal(second.allowed, false);
+        assert.equal(second.status, 429);
+        assert.equal(second.code, 'UPLOAD_COOLDOWN');
+        assert.equal(second.retryAfterSec, 28);
+
+        const status = await getUploadQuotaStatus({
+            db: staleKvDb,
+            actor: guest,
+            uploadIp: '198.51.100.88',
+            now: t0 + 2_000,
+        });
+        assert.equal(status.remaining, 0);
+        assert.ok(status.retryAfterSec > 0);
     });
 });

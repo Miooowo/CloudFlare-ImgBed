@@ -1837,13 +1837,16 @@ function formatCompactQuota(quota, now = Date.now()) {
 
 /**
  * 定时刷新额度徽章与触发按钮上的冷却倒计时
- * @param {HTMLElement} badge
+ * @param {HTMLElement | null} [badge=null]
  */
-function startQuotaCountdown(badge) {
+function startQuotaCountdown(badge = null) {
     stopQuotaTimer();
     const render = () => {
         const now = Date.now();
-        badge.textContent = formatCooldownLabel(cachedQuota, now);
+        const activeBadge = badge || document.getElementById('us-quota-badge');
+        if (activeBadge) {
+            activeBadge.textContent = formatCooldownLabel(cachedQuota, now);
+        }
         const triggerQuota = document.getElementById('us-trigger-quota');
         if (triggerQuota) {
             triggerQuota.textContent = formatCompactQuota(cachedQuota, now);
@@ -1861,7 +1864,9 @@ function startQuotaCountdown(badge) {
                 retryAfterSec: 0,
             };
             const refreshedNow = Date.now();
-            badge.textContent = formatCooldownLabel(cachedQuota, refreshedNow);
+            if (activeBadge) {
+                activeBadge.textContent = formatCooldownLabel(cachedQuota, refreshedNow);
+            }
             if (triggerQuota) {
                 triggerQuota.textContent = formatCompactQuota(cachedQuota, refreshedNow);
             }
@@ -1886,17 +1891,25 @@ async function fetchSession() {
     }
 }
 
+/** @type {Promise<any> | null} */
+let pendingQuotaRefresh = null;
+
 async function refreshQuota() {
-    try {
-        const res = await fetch('/api/uploadQuota', { credentials: 'same-origin' });
-        if (!res.ok) return null;
-        cachedQuota = await res.json();
-        const badge = document.getElementById('us-quota-badge');
-        if (badge) startQuotaCountdown(badge);
-        return cachedQuota;
-    } catch {
-        return null;
-    }
+    if (pendingQuotaRefresh) return pendingQuotaRefresh;
+    pendingQuotaRefresh = (async () => {
+        try {
+            const res = await fetch('/api/uploadQuota', { credentials: 'same-origin' });
+            if (!res.ok) return null;
+            cachedQuota = await res.json();
+            startQuotaCountdown(document.getElementById('us-quota-badge'));
+            return cachedQuota;
+        } catch {
+            return null;
+        } finally {
+            pendingQuotaRefresh = null;
+        }
+    })();
+    return pendingQuotaRefresh;
 }
 
 /** @type {any} */
@@ -1914,6 +1927,51 @@ async function getUserConfig() {
     }
 }
 
+let lastCooldownToastAt = 0;
+
+/**
+ * 统一处理 fetch 与 XMLHttpRequest（axios）上传响应，刷新冷却倒计时并提示 403/429
+ * @param {number} status
+ * @param {string} responseText
+ * @param {string} urlStr
+ */
+function handleUploadHttpResult(status, responseText, urlStr) {
+    if (!urlStr || !urlStr.includes('/upload') || urlStr.includes('/api/uploadQuota')) {
+        return;
+    }
+    if (status === 403) {
+        try {
+            const data = JSON.parse(responseText || '{}');
+            if (data?.code === 'EXCLUSIVE_FOLDER_FORBIDDEN') {
+                showToast('无法上传到其他用户的专属文件夹', 'error');
+            }
+        } catch {
+            // ignore parse error
+        }
+        return;
+    }
+    if (status === 429) {
+        try {
+            const data = JSON.parse(responseText || '{}');
+            if (data?.code === 'UPLOAD_COOLDOWN') {
+                cachedQuota = data;
+                startQuotaCountdown(document.getElementById('us-quota-badge'));
+                const now = Date.now();
+                if (now - lastCooldownToastAt > 1500) {
+                    lastCooldownToastAt = now;
+                    showToast(data.error || `上传冷却中，请 ${data.retryAfterSec || 1} 秒后再试`, 'error');
+                }
+            }
+        } catch {
+            // ignore parse error
+        }
+        return;
+    }
+    if (status >= 200 && status < 300) {
+        refreshQuota();
+    }
+}
+
 function installUploadInterceptor() {
     if (typeof window === 'undefined') return;
     const w = /** @type {any} */ (window);
@@ -1924,36 +1982,48 @@ function installUploadInterceptor() {
     window.fetch = async (input, init) => {
         const response = await origFetch(input, init);
         const urlStr = typeof input === 'string' ? input : (input instanceof Request ? input.url : String(input));
-        if (urlStr.includes('/upload')) {
-            if (response.status === 403) {
+        if (urlStr.includes('/upload') && !urlStr.includes('/api/uploadQuota')) {
+            if (response.status === 403 || response.status === 429) {
                 try {
-                    const clone = response.clone();
-                    const data = await clone.json();
-                    if (data?.code === 'EXCLUSIVE_FOLDER_FORBIDDEN') {
-                        showToast('无法上传到其他用户的专属文件夹', 'error');
-                    }
+                    const text = await response.clone().text();
+                    handleUploadHttpResult(response.status, text, urlStr);
                 } catch {
-                    // ignore parse error
+                    // ignore clone/read error
                 }
-            } else if (response.status === 429) {
-                try {
-                    const clone = response.clone();
-                    const data = await clone.json();
-                    if (data?.code === 'UPLOAD_COOLDOWN') {
-                        cachedQuota = data;
-                        showToast(data.error || `上传冷却中，请 ${data.retryAfterSec || 1} 秒后再试`, 'error');
-                        const badge = document.getElementById('us-quota-badge');
-                        if (badge) startQuotaCountdown(badge);
-                    }
-                } catch {
-                    // ignore parse error
-                }
-            } else if (response.ok && !urlStr.includes('/api/uploadQuota')) {
-                refreshQuota();
+            } else if (response.ok) {
+                handleUploadHttpResult(response.status, '', urlStr);
             }
         }
         return response;
     };
+
+    if (typeof XMLHttpRequest !== 'undefined' && XMLHttpRequest.prototype) {
+        const origOpen = XMLHttpRequest.prototype.open;
+        const origSend = XMLHttpRequest.prototype.send;
+        XMLHttpRequest.prototype.open = function (method, url) {
+            /** @type {any} */ (this)._usUrl = typeof url === 'string' ? url : String(url || '');
+            return origOpen.apply(this, arguments);
+        };
+        XMLHttpRequest.prototype.send = function () {
+            const urlStr = String(/** @type {any} */ (this)._usUrl || '');
+            if (urlStr.includes('/upload') && !urlStr.includes('/api/uploadQuota')) {
+                this.addEventListener('load', () => {
+                    let bodyText = '';
+                    try {
+                        if (!this.responseType || this.responseType === 'text') {
+                            bodyText = this.responseText || '';
+                        } else if (this.responseType === 'json' && this.response) {
+                            bodyText = JSON.stringify(this.response);
+                        }
+                    } catch {
+                        bodyText = '';
+                    }
+                    handleUploadHttpResult(this.status, bodyText, urlStr);
+                });
+            }
+            return origSend.apply(this, arguments);
+        };
+    }
 }
 
 const FOLDER_SYNC_KEY = 'us_folder_synced_user';
