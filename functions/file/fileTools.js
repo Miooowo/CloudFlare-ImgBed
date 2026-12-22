@@ -171,12 +171,8 @@ export async function returnWithCheck(context, imgRecord) {
 
     context.fileAccess.cacheControl = FILE_CACHE_CONTROL.PUBLIC;
 
-    // 仅拦截黑名单和未加入白名单的成人审查标签，非白名单普通文件不拦截
-    if (record.metadata.ListType == "White") {
-        return response;
-    } else if (record.metadata.ListType == "Block") {
-        return await returnBlockImg(url);
-    } else if (record.metadata.Label == "adult") {
+    // 仅拦截手动加入黑名单（ListType === "Block"）的文件
+    if (record.metadata.ListType == "Block") {
         return await returnBlockImg(url);
     }
 

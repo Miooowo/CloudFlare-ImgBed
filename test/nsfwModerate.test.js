@@ -157,7 +157,7 @@ describe('nsfwjs client-side moderation', () => {
         await Promise.all(waits);
     });
 
-    it('allows non-whitelisted files even when whiteListMode is true while blocking Block and adult items', async () => {
+    it('only blocks files with ListType=Block and allows non-whitelisted or adult-labeled files', async () => {
         const originalFetch = globalThis.fetch;
         try {
             globalThis.fetch = async (target) => new Response(`blocked:${target}`, { status: 403 });
@@ -178,15 +178,15 @@ describe('nsfwjs client-side moderation', () => {
             });
             assert.equal(whiteAdultRes.status, 200);
 
+            const adultRes = await fileTools.returnWithCheck(makeCtx(), {
+                metadata: { ListType: 'None', Label: 'adult' },
+            });
+            assert.equal(adultRes.status, 200);
+
             const blockRes = await fileTools.returnWithCheck(makeCtx(), {
                 metadata: { ListType: 'Block', Label: 'everyone' },
             });
             assert.notEqual(blockRes.status, 200);
-
-            const adultRes = await fileTools.returnWithCheck(makeCtx(), {
-                metadata: { ListType: 'None', Label: 'adult' },
-            });
-            assert.notEqual(adultRes.status, 200);
         } finally {
             globalThis.fetch = originalFetch;
         }
