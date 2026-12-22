@@ -156,4 +156,39 @@ describe('nsfwjs client-side moderation', () => {
         assert.equal(record.metadata.Label, 'adult');
         await Promise.all(waits);
     });
+
+    it('allows non-whitelisted files even when whiteListMode is true while blocking Block and adult items', async () => {
+        const originalFetch = globalThis.fetch;
+        try {
+            globalThis.fetch = async (target) => new Response(`blocked:${target}`, { status: 403 });
+            const fileTools = await loadFunction('functions/file/fileTools.js');
+            const makeCtx = () => ({
+                url: new URL('https://img.test/file/a.png'),
+                securityConfig: { access: { whiteListMode: true } },
+                fileAccess: {},
+            });
+
+            const normalRes = await fileTools.returnWithCheck(makeCtx(), {
+                metadata: { ListType: 'None', Label: 'everyone' },
+            });
+            assert.equal(normalRes.status, 200);
+
+            const whiteAdultRes = await fileTools.returnWithCheck(makeCtx(), {
+                metadata: { ListType: 'White', Label: 'adult' },
+            });
+            assert.equal(whiteAdultRes.status, 200);
+
+            const blockRes = await fileTools.returnWithCheck(makeCtx(), {
+                metadata: { ListType: 'Block', Label: 'everyone' },
+            });
+            assert.notEqual(blockRes.status, 200);
+
+            const adultRes = await fileTools.returnWithCheck(makeCtx(), {
+                metadata: { ListType: 'None', Label: 'adult' },
+            });
+            assert.notEqual(adultRes.status, 200);
+        } finally {
+            globalThis.fetch = originalFetch;
+        }
+    });
 });

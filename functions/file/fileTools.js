@@ -149,8 +149,7 @@ export function isTgChannel(imgRecord) {
 
 // 图片可访问性检查
 export async function returnWithCheck(context, imgRecord) {
-    const { url, securityConfig } = context;
-    const whiteListMode = securityConfig.access.whiteListMode;
+    const { url } = context;
     const isAdminPreview = context.fileAccess?.isAdminPreview === true;
     const adminAuthorized = context.fileAccess?.adminAuthResult?.authorized === true;
     const response = new Response('success', { status: 200 });
@@ -172,16 +171,13 @@ export async function returnWithCheck(context, imgRecord) {
 
     context.fileAccess.cacheControl = FILE_CACHE_CONTROL.PUBLIC;
 
+    // 仅拦截黑名单和未加入白名单的成人审查标签，非白名单普通文件不拦截
     if (record.metadata.ListType == "White") {
         return response;
     } else if (record.metadata.ListType == "Block") {
         return await returnBlockImg(url);
     } else if (record.metadata.Label == "adult") {
         return await returnBlockImg(url);
-    }
-
-    if (whiteListMode) {
-        return await returnWhiteListImg(url);
     }
 
     return response;
