@@ -1,5 +1,6 @@
-const TFJS_CDN_URL = 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js';
 const NSFWJS_CDN_URL = 'https://cdn.jsdelivr.net/npm/nsfwjs@4.2.1/dist/browser/nsfwjs.min.js';
+const NSFWJS_MODEL_URL = 'https://cdn.jsdelivr.net/npm/nsfwjs@4.2.1/dist/models/mobilenet_v2/model.min.js';
+const NSFWJS_SHARD_URL = 'https://cdn.jsdelivr.net/npm/nsfwjs@4.2.1/dist/models/mobilenet_v2/group1-shard1of1.min.js';
 const NSFW_CLASSES = new Set(['Porn', 'Hentai', 'Sexy']);
 
 export function computeNsfwScore(predictions) {
@@ -171,19 +172,23 @@ function installBrowserModeration() {
         }
         modelPromise = (async () => {
             showToast('正在加载图像审查模型...');
-            if (!window.tf) {
-                await loadScriptOnce(TFJS_CDN_URL, loadedScripts);
-            }
-            if (window.tf && typeof window.tf.enableProdMode === 'function') {
-                window.tf.enableProdMode();
-            }
+            const tasks = [];
             if (!window.nsfwjs) {
-                await loadScriptOnce(NSFWJS_CDN_URL, loadedScripts);
+                tasks.push(loadScriptOnce(NSFWJS_CDN_URL, loadedScripts));
+            }
+            if (!window.model) {
+                tasks.push(loadScriptOnce(NSFWJS_MODEL_URL, loadedScripts));
+            }
+            if (!window.group1_shard1of1) {
+                tasks.push(loadScriptOnce(NSFWJS_SHARD_URL, loadedScripts));
+            }
+            if (tasks.length > 0) {
+                await Promise.all(tasks);
             }
             if (!window.nsfwjs || typeof window.nsfwjs.load !== 'function') {
                 throw new Error('nsfwjs library did not expose load()');
             }
-            return window.nsfwjs.load();
+            return window.nsfwjs.load('MobileNetV2');
         })().catch((error) => {
             modelPromise = null;
             throw error;
