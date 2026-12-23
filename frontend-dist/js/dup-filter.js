@@ -278,6 +278,7 @@ function injectStyles() {
         }
         .df-body {
             flex: 1;
+            min-height: 0;
             overflow-y: auto;
             padding: 14px 18px;
             display: flex;
@@ -291,6 +292,7 @@ function injectStyles() {
             font-size: 13px;
         }
         .df-group {
+            flex-shrink: 0;
             border: 1px solid rgba(148, 163, 184, 0.2);
             border-radius: 10px;
             overflow: hidden;
@@ -516,8 +518,41 @@ function createController() {
             delBtn.textContent = state.deleting ? '正在删除...' : `删除选中 (${count})`;
         }
         modal.querySelectorAll('.df-card[data-card-id]').forEach((card) => {
-            card.classList.toggle('selected', state.selectedIds.has(card.dataset.cardId));
+            const checked = state.selectedIds.has(card.dataset.cardId);
+            card.classList.toggle('selected', checked);
+            const checkbox = card.querySelector('input[type="checkbox"][data-file-id]');
+            if (checkbox && checkbox.checked !== checked) {
+                checkbox.checked = checked;
+            }
         });
+    }
+
+    function renderSummary() {
+        if (!modal || !state.report) return;
+        const summaryEl = modal.querySelector('[data-role="summary"]');
+        if (!summaryEl) return;
+        const r = state.report;
+        const extraNote = state.statusMessage ? ` · ${escapeHtml(state.statusMessage)}` : '';
+        summaryEl.innerHTML = `
+            <span>扫描 ${r.totalFiles} 个文件（图片 ${r.imageFiles}） · 发现 <b>${r.duplicateGroupCount}</b> 组重复（共 <b>${r.duplicateFileCount}</b> 个文件） · 约可释放 <b>${formatBytes(r.reclaimableBytes)}</b>${extraNote}</span>
+        `;
+    }
+
+    function renderGroupHashBadge(groupKey, hashResult) {
+        if (!modal || !hashResult) return;
+        const groupEls = modal.querySelectorAll('.df-group[data-group-key]');
+        for (const groupEl of groupEls) {
+            if (groupEl.dataset.groupKey !== groupKey) continue;
+            const slot = groupEl.querySelector('[data-role="hash-badge"]');
+            if (!slot) break;
+            const cls = hashResult.status === 'exact'
+                ? 'df-badge-exact'
+                : hashResult.status === 'partial'
+                    ? 'df-badge-partial'
+                    : 'df-badge-diff';
+            slot.innerHTML = `<span class="df-badge ${cls}">${escapeHtml(hashResult.text)}</span>`;
+            break;
+        }
     }
 
     function render() {
@@ -547,11 +582,8 @@ function createController() {
             return;
         }
 
+        renderSummary();
         const r = state.report;
-        const extraNote = state.statusMessage ? ` · ${escapeHtml(state.statusMessage)}` : '';
-        summaryEl.innerHTML = `
-            <span>扫描 ${r.totalFiles} 个文件（图片 ${r.imageFiles}） · 发现 <b>${r.duplicateGroupCount}</b> 组重复（共 <b>${r.duplicateFileCount}</b> 个文件） · 约可释放 <b>${formatBytes(r.reclaimableBytes)}</b>${extraNote}</span>
-        `;
 
         if (r.groups.length === 0) {
             bodyEl.innerHTML = '<div class="df-empty">未发现重复图片</div>';
@@ -595,12 +627,12 @@ function createController() {
             }).join('');
 
             return `
-                <div class="df-group">
+                <div class="df-group" data-group-key="${escapeHtml(group.key)}">
                     <div class="df-group-head">
                         <div class="df-badges">
                             <span class="df-badge">${escapeHtml(reasonText(group.reason))}</span>
                             <span class="df-badge">${group.count} 个文件</span>
-                            ${hashBadge}
+                            <span data-role="hash-badge">${hashBadge}</span>
                         </div>
                         <span>约可释放 ${formatBytes(group.reclaimableBytes)}</span>
                     </div>
@@ -642,10 +674,13 @@ function createController() {
     async function runHashVerify() {
         if (!state.report || !state.report.groups.length || state.verifying) return;
         state.verifying = true;
+        const verifyBtn = modal?.querySelector('[data-action="verify"]');
+        if (verifyBtn) verifyBtn.disabled = true;
+
         let doneGroups = 0;
         const totalGroups = state.report.groups.length;
         state.statusMessage = `正在核验 SHA-256 (0/${totalGroups})...`;
-        render();
+        renderSummary();
 
         try {
             for (const group of state.report.groups) {
@@ -660,27 +695,30 @@ function createController() {
                         // 单张读取失败不影响其余图片核验
                     }
                 }));
-                state.groupHashes.set(group.key, classifyHashResults(group.files, hashMap));
+                const hashResult = classifyHashResults(group.files, hashMap);
+                state.groupHashes.set(group.key, hashResult);
                 doneGroups += 1;
                 state.statusMessage = `正在核验 SHA-256 (${doneGroups}/${totalGroups})...`;
-                render();
+                renderGroupHashBadge(group.key, hashResult);
+                renderSummary();
             }
             state.statusMessage = 'SHA-256 核验完成';
         } finally {
             state.verifying = false;
-            render();
+            if (verifyBtn) verifyBtn.disabled = false;
+            renderSummary();
         }
     }
 
     function selectExtra() {
         if (!state.report) return;
         state.selectedIds = selectExtraFileIds(state.report.groups);
-        render();
+        renderSelectionState();
     }
 
     function clearSelection() {
         state.selectedIds.clear();
-        render();
+        renderSelectionState();
     }
 
     async function deleteSelected() {
