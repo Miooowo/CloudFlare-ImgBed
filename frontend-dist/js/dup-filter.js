@@ -1,10 +1,22 @@
 const MODAL_ID = 'dup-filter-modal';
 const TRIGGER_ID = 'dup-filter-trigger-btn';
 const STYLE_ID = 'dup-filter-styles';
+const DEFAULT_PAGE_SIZE = 40;
+const USER_DIR_PREFIXES = ['users/', 'user/'];
 
 export function isDashboardPath(pathname) {
     const clean = String(pathname || '').replace(/\/+$/, '');
     return clean === '/dashboard' || clean.startsWith('/dashboard/');
+}
+
+export function isUserFolderPath(fileIdOrDir) {
+    const clean = String(fileIdOrDir || '')
+        .trim()
+        .replace(/\\/g, '/')
+        .replace(/^\/+/, '')
+        .toLowerCase();
+    if (!clean) return false;
+    return USER_DIR_PREFIXES.some((prefix) => clean.startsWith(prefix) || clean === prefix.slice(0, -1));
 }
 
 export function formatBytes(bytes) {
@@ -32,10 +44,15 @@ export function formatTimestamp(ts) {
     }
 }
 
-export function buildDuplicatesApiUrl({ mode = 'smart', scope = 'images', dir = '' } = {}) {
+export function buildDuplicatesApiUrl({ mode = 'smart', scope = 'images', dir = '', includeUsers = false } = {}) {
     const params = new URLSearchParams();
     params.set('mode', mode);
     params.set('scope', scope);
+    if (includeUsers) {
+        params.set('includeUsers', 'true');
+    } else {
+        params.set('includeUsers', 'false');
+    }
     const trimmedDir = String(dir || '').trim();
     if (trimmedDir) {
         params.set('dir', trimmedDir);
@@ -51,19 +68,44 @@ export function buildDeleteUrl(fileId) {
     return `/api/manage/delete/${encoded}`;
 }
 
-export function selectExtraFileIds(groups) {
+export function selectExtraFileIds(groups, options = {}) {
+    const includeUsers = options.includeUsers === true;
+    const onlyExactVerified = options.onlyExactVerified === true;
+    const groupHashes = options.groupHashes instanceof Map ? options.groupHashes : null;
     const selected = new Set();
     if (!Array.isArray(groups)) return selected;
+
     for (const group of groups) {
         if (!group || !Array.isArray(group.files) || group.files.length < 2) continue;
+        if (onlyExactVerified) {
+            const hashInfo = groupHashes?.get(group.key);
+            if (!hashInfo || hashInfo.status !== 'exact') {
+                continue;
+            }
+        }
         const keepId = group.keepId || group.files[0].id;
         for (const file of group.files) {
-            if (file && file.id && file.id !== keepId) {
-                selected.add(file.id);
+            if (!file || !file.id || file.id === keepId) continue;
+            if (!includeUsers && (file.isUserFolder || isUserFolderPath(file.directory) || isUserFolderPath(file.id))) {
+                continue;
             }
+            selected.add(file.id);
         }
     }
     return selected;
+}
+
+export function filterDeletableIds(ids, includeUsers = false) {
+    const allowed = [];
+    const blocked = [];
+    for (const id of ids || []) {
+        if (!includeUsers && isUserFolderPath(id)) {
+            blocked.push(id);
+        } else {
+            allowed.push(id);
+        }
+    }
+    return { allowed, blocked };
 }
 
 export function classifyHashResults(files, hashMap) {
@@ -160,7 +202,7 @@ function injectStyles() {
             display: flex;
         }
         .df-panel {
-            width: min(1080px, 100%);
+            width: min(1100px, 100%);
             max-height: min(88vh, 880px);
             display: flex;
             flex-direction: column;
@@ -183,6 +225,7 @@ function injectStyles() {
             justify-content: space-between;
             padding: 14px 18px;
             border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+            flex-shrink: 0;
         }
         .df-title {
             font-size: 16px;
@@ -213,6 +256,7 @@ function injectStyles() {
             gap: 8px;
             padding: 12px 18px;
             border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+            flex-shrink: 0;
         }
         .df-select, .df-input {
             height: 32px;
@@ -226,6 +270,23 @@ function injectStyles() {
         }
         .df-input {
             width: 140px;
+        }
+        .df-toggle {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            height: 32px;
+            padding: 0 10px;
+            border-radius: 8px;
+            border: 1px solid rgba(148, 163, 184, 0.24);
+            font-size: 12px;
+            cursor: pointer;
+            user-select: none;
+        }
+        .df-toggle.active {
+            border-color: rgba(245, 158, 11, 0.65);
+            background: rgba(245, 158, 11, 0.12);
+            color: #fbbf24;
         }
         html:not(.dark) .df-select, html:not(.dark) .df-input {
             background: #f4f4f5;
@@ -241,6 +302,12 @@ function injectStyles() {
             font-size: 12px;
             cursor: pointer;
             transition: background 0.15s ease, opacity 0.15s ease;
+        }
+        .df-btn-sm {
+            height: 24px;
+            padding: 0 8px;
+            font-size: 11px;
+            border-radius: 6px;
         }
         .df-btn:hover:not(:disabled) {
             background: rgba(148, 163, 184, 0.2);
@@ -268,13 +335,14 @@ function injectStyles() {
         .df-summary {
             padding: 9px 18px;
             font-size: 12px;
-            opacity: 0.85;
+            opacity: 0.88;
             border-bottom: 1px solid rgba(148, 163, 184, 0.1);
             display: flex;
             flex-wrap: wrap;
             align-items: center;
             justify-content: space-between;
             gap: 8px;
+            flex-shrink: 0;
         }
         .df-body {
             flex: 1;
@@ -290,6 +358,13 @@ function injectStyles() {
             padding: 40px 16px;
             opacity: 0.7;
             font-size: 13px;
+        }
+        .df-more-bar {
+            flex-shrink: 0;
+            display: flex;
+            justify-content: center;
+            gap: 8px;
+            padding: 8px 0 12px;
         }
         .df-group {
             flex-shrink: 0;
@@ -325,6 +400,10 @@ function injectStyles() {
         .df-badge-keep {
             background: rgba(34, 197, 94, 0.2);
             color: #4ade80;
+        }
+        .df-badge-user {
+            background: rgba(245, 158, 11, 0.22);
+            color: #fbbf24;
         }
         .df-badge-exact {
             background: rgba(239, 68, 68, 0.22);
@@ -427,6 +506,8 @@ function createController() {
         mode: 'smart',
         scope: 'images',
         dir: '',
+        includeUsers: false,
+        visibleCount: DEFAULT_PAGE_SIZE,
         loading: false,
         verifying: false,
         deleting: false,
@@ -460,13 +541,18 @@ function createController() {
                         <option value="all">全部文件</option>
                     </select>
                     <input class="df-input" data-field="dir" type="text" placeholder="目录过滤（可留空）" />
+                    <label class="df-toggle" data-role="users-toggle" title="默认排除 users/ 和 user/ 目录，仅在需要时开启">
+                        <input type="checkbox" data-field="includeUsers" />
+                        <span>包含 users/</span>
+                    </label>
                     <button type="button" class="df-btn df-btn-primary" data-action="scan">重新筛选</button>
-                    <button type="button" class="df-btn" data-action="verify">SHA-256 精确核验</button>
-                    <button type="button" class="df-btn" data-action="select-extra">一键勾选多余项</button>
-                    <button type="button" class="df-btn" data-action="clear-select">清空勾选</button>
+                    <button type="button" class="df-btn" data-action="verify">SHA-256 核验</button>
+                    <button type="button" class="df-btn" data-action="select-exact">仅选完全相同项</button>
+                    <button type="button" class="df-btn" data-action="select-extra">勾选多余项</button>
+                    <button type="button" class="df-btn" data-action="clear-select">清空</button>
                     <button type="button" class="df-btn df-btn-danger" data-action="delete" disabled>删除选中 (0)</button>
                 </div>
-                <div class="df-summary" data-role="summary">点击「重新筛选」开始查找重复图片</div>
+                <div class="df-summary" data-role="summary">点击「重新筛选」开始查找重复图片（默认排除 users/ 目录）</div>
                 <div class="df-body" data-role="body"></div>
             </div>
         `;
@@ -482,19 +568,44 @@ function createController() {
             if (action === 'close') closeModal();
             else if (action === 'scan') void runScan();
             else if (action === 'verify') void runHashVerify();
-            else if (action === 'select-extra') selectExtra();
+            else if (action === 'verify-group') void verifySingleGroup(actionEl.dataset.groupKey);
+            else if (action === 'select-exact') selectExtra(true);
+            else if (action === 'select-extra') selectExtra(false);
             else if (action === 'clear-select') clearSelection();
             else if (action === 'delete') void deleteSelected();
+            else if (action === 'show-more') {
+                state.visibleCount += DEFAULT_PAGE_SIZE;
+                render();
+            } else if (action === 'show-all') {
+                state.visibleCount = state.report ? state.report.groups.length : DEFAULT_PAGE_SIZE;
+                render();
+            }
         });
 
         modal.addEventListener('change', (event) => {
             const target = event.target;
-            if (target.dataset.field === 'mode') state.mode = target.value;
-            else if (target.dataset.field === 'scope') state.scope = target.value;
-            else if (target.dataset.fileId) {
+            if (target.dataset.field === 'mode') {
+                state.mode = target.value;
+            } else if (target.dataset.field === 'scope') {
+                state.scope = target.value;
+            } else if (target.dataset.field === 'includeUsers') {
+                state.includeUsers = Boolean(target.checked);
+                const toggleLabel = modal.querySelector('[data-role="users-toggle"]');
+                if (toggleLabel) toggleLabel.classList.toggle('active', state.includeUsers);
+                void runScan();
+            } else if (target.dataset.fileId) {
                 const fileId = target.dataset.fileId;
-                if (target.checked) state.selectedIds.add(fileId);
-                else state.selectedIds.delete(fileId);
+                if (target.checked) {
+                    if (!state.includeUsers && isUserFolderPath(fileId)) {
+                        target.checked = false;
+                        state.statusMessage = '已拦截勾选 users/ 目录文件（如需操作请先勾选「包含 users/」）';
+                        renderSummary();
+                        return;
+                    }
+                    state.selectedIds.add(fileId);
+                } else {
+                    state.selectedIds.delete(fileId);
+                }
                 renderSelectionState();
             }
         });
@@ -532,9 +643,14 @@ function createController() {
         const summaryEl = modal.querySelector('[data-role="summary"]');
         if (!summaryEl) return;
         const r = state.report;
+        const excludedText = r.excludedUserFiles > 0 && !r.includeUsers
+            ? ` · 已排除 users/ 目录 <b>${r.excludedUserFiles}</b> 个文件`
+            : r.includeUsers
+                ? ' · <span style="color:#fbbf24">当前包含 users/ 目录</span>'
+                : '';
         const extraNote = state.statusMessage ? ` · ${escapeHtml(state.statusMessage)}` : '';
         summaryEl.innerHTML = `
-            <span>扫描 ${r.totalFiles} 个文件（图片 ${r.imageFiles}） · 发现 <b>${r.duplicateGroupCount}</b> 组重复（共 <b>${r.duplicateFileCount}</b> 个文件） · 约可释放 <b>${formatBytes(r.reclaimableBytes)}</b>${extraNote}</span>
+            <span>扫描 ${r.scannedFiles ?? r.totalFiles} 个文件（图片 ${r.imageFiles}） · 发现 <b>${r.duplicateGroupCount}</b> 组重复（共 <b>${r.duplicateFileCount}</b> 个文件） · 约可释放 <b>${formatBytes(r.reclaimableBytes)}</b>${excludedText}${extraNote}</span>
         `;
     }
 
@@ -561,11 +677,18 @@ function createController() {
         const bodyEl = modal.querySelector('[data-role="body"]');
         const scanBtn = modal.querySelector('[data-action="scan"]');
         const verifyBtn = modal.querySelector('[data-action="verify"]');
+        const exactBtn = modal.querySelector('[data-action="select-exact"]');
         const extraBtn = modal.querySelector('[data-action="select-extra"]');
+        const includeCheckbox = modal.querySelector('input[data-field="includeUsers"]');
+        const toggleLabel = modal.querySelector('[data-role="users-toggle"]');
+
+        if (includeCheckbox) includeCheckbox.checked = state.includeUsers;
+        if (toggleLabel) toggleLabel.classList.toggle('active', state.includeUsers);
 
         const hasGroups = Boolean(state.report && state.report.groups.length > 0);
         if (scanBtn) scanBtn.disabled = state.loading || state.deleting;
         if (verifyBtn) verifyBtn.disabled = state.loading || state.verifying || state.deleting || !hasGroups;
+        if (exactBtn) exactBtn.disabled = state.loading || state.deleting || !hasGroups;
         if (extraBtn) extraBtn.disabled = state.loading || state.deleting || !hasGroups;
 
         if (state.loading) {
@@ -576,7 +699,7 @@ function createController() {
         }
 
         if (!state.report) {
-            summaryEl.textContent = state.statusMessage || '点击「重新筛选」开始查找重复图片';
+            summaryEl.textContent = state.statusMessage || '点击「重新筛选」开始查找重复图片（默认排除 users/ 目录）';
             bodyEl.innerHTML = '<div class="df-empty">暂无结果</div>';
             renderSelectionState();
             return;
@@ -591,7 +714,8 @@ function createController() {
             return;
         }
 
-        bodyEl.innerHTML = r.groups.map((group) => {
+        const visibleGroups = r.groups.slice(0, state.visibleCount);
+        const groupsHtml = visibleGroups.map((group) => {
             const hashResult = state.groupHashes.get(group.key);
             const hashBadge = hashResult
                 ? `<span class="df-badge ${hashResult.status === 'exact' ? 'df-badge-exact' : hashResult.status === 'partial' ? 'df-badge-partial' : 'df-badge-diff'}">${escapeHtml(hashResult.text)}</span>`
@@ -602,6 +726,7 @@ function createController() {
                 const dims = file.width && file.height ? `${file.width}×${file.height}` : '尺寸未知';
                 const sizeLabel = file.sizeBytes ? formatBytes(file.sizeBytes) : (file.sizeText ? `${file.sizeText} MB` : '大小未知');
                 const blockBadge = file.listType === 'Block' ? '<span class="df-badge df-badge-block">黑名单</span>' : '';
+                const userBadge = file.isUserFolder ? '<span class="df-badge df-badge-user">users</span>' : '';
                 const labelBadge = file.label && file.label !== 'None' ? `<span class="df-badge">${escapeHtml(file.label)}</span>` : '';
                 return `
                     <div class="df-card ${checked ? 'selected' : ''}" data-card-id="${escapeHtml(file.id)}">
@@ -615,6 +740,7 @@ function createController() {
                             </label>
                             <div class="df-badges">
                                 ${isKeep ? '<span class="df-badge df-badge-keep">建议保留</span>' : ''}
+                                ${userBadge}
                                 ${blockBadge}
                                 ${labelBadge}
                                 <a class="df-link" href="${escapeHtml(file.url)}" target="_blank" rel="noopener">打开</a>
@@ -634,13 +760,25 @@ function createController() {
                             <span class="df-badge">${group.count} 个文件</span>
                             <span data-role="hash-badge">${hashBadge}</span>
                         </div>
-                        <span>约可释放 ${formatBytes(group.reclaimableBytes)}</span>
+                        <div class="df-badges">
+                            <span>约可释放 ${formatBytes(group.reclaimableBytes)}</span>
+                            <button type="button" class="df-btn df-btn-sm" data-action="verify-group" data-group-key="${escapeHtml(group.key)}">核验此组</button>
+                        </div>
                     </div>
                     <div class="df-items">${cardsHtml}</div>
                 </div>
             `;
         }).join('');
 
+        const remaining = r.groups.length - visibleGroups.length;
+        const moreBarHtml = remaining > 0
+            ? `<div class="df-more-bar">
+                <button type="button" class="df-btn" data-action="show-more">显示更多（剩余 ${remaining} 组）</button>
+                <button type="button" class="df-btn" data-action="show-all">显示全部 (${r.groups.length})</button>
+               </div>`
+            : '';
+
+        bodyEl.innerHTML = groupsHtml + moreBarHtml;
         renderSelectionState();
     }
 
@@ -649,6 +787,7 @@ function createController() {
         state.statusMessage = '';
         state.selectedIds.clear();
         state.groupHashes.clear();
+        state.visibleCount = DEFAULT_PAGE_SIZE;
         render();
 
         try {
@@ -656,12 +795,18 @@ function createController() {
                 mode: state.mode,
                 scope: state.scope,
                 dir: state.dir,
+                includeUsers: state.includeUsers,
             });
             const res = await fetch(url, { credentials: 'same-origin' });
             if (!res.ok) {
                 throw new Error(`HTTP ${res.status}`);
             }
-            state.report = await res.json();
+            const data = await res.json();
+            state.report = data;
+            // 若后端因 dir 显式指向 users/ 而自动开启，则同步复选框
+            if (typeof data.includeUsers === 'boolean') {
+                state.includeUsers = data.includeUsers;
+            }
         } catch (error) {
             state.report = null;
             state.statusMessage = `筛选失败：${error.message}`;
@@ -669,6 +814,26 @@ function createController() {
             state.loading = false;
             render();
         }
+    }
+
+    async function verifySingleGroup(groupKey) {
+        if (!state.report || !groupKey) return;
+        const group = state.report.groups.find((g) => g.key === groupKey);
+        if (!group) return;
+        const hashMap = new Map();
+        await Promise.all(group.files.map(async (file) => {
+            try {
+                const res = await fetch(file.url, { credentials: 'same-origin' });
+                if (!res.ok) return;
+                const buf = await res.arrayBuffer();
+                hashMap.set(file.id, await computeSha256Hex(buf));
+            } catch {
+                // 单张读取失败不影响其余图片核验
+            }
+        }));
+        const hashResult = classifyHashResults(group.files, hashMap);
+        state.groupHashes.set(group.key, hashResult);
+        renderGroupHashBadge(group.key, hashResult);
     }
 
     async function runHashVerify() {
@@ -684,25 +849,12 @@ function createController() {
 
         try {
             for (const group of state.report.groups) {
-                const hashMap = new Map();
-                await Promise.all(group.files.map(async (file) => {
-                    try {
-                        const res = await fetch(file.url, { credentials: 'same-origin' });
-                        if (!res.ok) return;
-                        const buf = await res.arrayBuffer();
-                        hashMap.set(file.id, await computeSha256Hex(buf));
-                    } catch {
-                        // 单张读取失败不影响其余图片核验
-                    }
-                }));
-                const hashResult = classifyHashResults(group.files, hashMap);
-                state.groupHashes.set(group.key, hashResult);
+                await verifySingleGroup(group.key);
                 doneGroups += 1;
                 state.statusMessage = `正在核验 SHA-256 (${doneGroups}/${totalGroups})...`;
-                renderGroupHashBadge(group.key, hashResult);
                 renderSummary();
             }
-            state.statusMessage = 'SHA-256 核验完成';
+            state.statusMessage = 'SHA-256 核验完成（可点击「仅选完全相同项」）';
         } finally {
             state.verifying = false;
             if (verifyBtn) verifyBtn.disabled = false;
@@ -710,9 +862,17 @@ function createController() {
         }
     }
 
-    function selectExtra() {
+    function selectExtra(onlyExactVerified) {
         if (!state.report) return;
-        state.selectedIds = selectExtraFileIds(state.report.groups);
+        state.selectedIds = selectExtraFileIds(state.report.groups, {
+            includeUsers: state.includeUsers,
+            onlyExactVerified,
+            groupHashes: state.groupHashes,
+        });
+        if (onlyExactVerified && state.selectedIds.size === 0) {
+            state.statusMessage = '暂无已核验为「SHA-256 完全相同」的多余项，请先点击「SHA-256 核验」或「核验此组」';
+            renderSummary();
+        }
         renderSelectionState();
     }
 
@@ -722,35 +882,66 @@ function createController() {
     }
 
     async function deleteSelected() {
-        const ids = Array.from(state.selectedIds);
-        if (ids.length === 0 || state.deleting) return;
-        if (!window.confirm(`确定删除已勾选的 ${ids.length} 个重复文件吗？此操作不可恢复。`)) {
+        const rawIds = Array.from(state.selectedIds);
+        if (rawIds.length === 0 || state.deleting) return;
+
+        const { allowed, blocked } = filterDeletableIds(rawIds, state.includeUsers);
+        if (blocked.length > 0) {
+            state.statusMessage = `已自动跳过 ${blocked.length} 个 users/ 目录文件`;
+        }
+        if (allowed.length === 0) {
+            renderSummary();
             return;
         }
+
+        const preview = allowed.slice(0, 5).join('\n');
+        const extra = allowed.length > 5 ? `\n...等共 ${allowed.length} 个文件` : '';
+        const userWarn = state.includeUsers && allowed.some((id) => isUserFolderPath(id))
+            ? '\n\n⚠️ 注意：勾选列表中包含 users/ 目录下的用户文件！'
+            : '';
+        if (!window.confirm(`确定删除以下文件吗？此操作不可恢复：\n\n${preview}${extra}${userWarn}`)) {
+            return;
+        }
+
         state.deleting = true;
         let successCount = 0;
+        let missingCount = 0;
         let failCount = 0;
+        const BATCH_SIZE = 100;
         renderSelectionState();
 
         try {
-            for (const id of ids) {
+            for (let i = 0; i < allowed.length; i += BATCH_SIZE) {
+                const chunk = allowed.slice(i, i + BATCH_SIZE);
+                state.statusMessage = `正在删除 (${Math.min(i + chunk.length, allowed.length)}/${allowed.length})...`;
+                renderSummary();
                 try {
-                    const res = await fetch(buildDeleteUrl(id), {
-                        method: 'DELETE',
+                    const res = await fetch('/api/manage/delete/batch', {
+                        method: 'POST',
                         credentials: 'same-origin',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ fileIds: chunk }),
                     });
-                    if (res.ok) successCount += 1;
-                    else failCount += 1;
+                    const data = await res.json().catch(() => null);
+                    if (res.ok && data) {
+                        successCount += Array.isArray(data.deleted) ? data.deleted.length : chunk.length;
+                        missingCount += Array.isArray(data.missing) ? data.missing.length : 0;
+                        failCount += Array.isArray(data.failed) ? data.failed.length : 0;
+                    } else {
+                        failCount += chunk.length;
+                    }
                 } catch {
-                    failCount += 1;
+                    failCount += chunk.length;
                 }
             }
         } finally {
             state.deleting = false;
             state.selectedIds.clear();
-            state.statusMessage = failCount > 0
-                ? `已删除 ${successCount} 个，失败 ${failCount} 个`
-                : `已删除 ${successCount} 个重复文件`;
+            const parts = [`已处理 ${successCount} 个`];
+            if (missingCount > 0) parts.push(`清理失效索引 ${missingCount} 个`);
+            if (failCount > 0) parts.push(`失败 ${failCount} 个`);
+            if (blocked.length > 0) parts.push(`跳过 users/ ${blocked.length} 个`);
+            state.statusMessage = parts.join('，');
             await runScan();
         }
     }

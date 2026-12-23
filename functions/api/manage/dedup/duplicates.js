@@ -1,10 +1,12 @@
 /**
  * GET /api/manage/dedup/duplicates
- * 基于索引元数据快速筛选重复图片/文件（兼容 Cloudflare Workers / Pages / Node）。
+ * 基于索引元数据筛选重复图片/文件（兼容 Cloudflare Workers / Pages / Node）。
+ * 默认排除 users/ 与 user/ 目录，除非显式传入 includeUsers=true 或 dir 指向该目录。
  * 支持查询参数：
- *   - mode: smart（默认：文件大小+尺寸/文件名）| name（按文件名）| size（按文件大小）
+ *   - mode: smart（默认：精确字节大小+尺寸/文件名）| name（按文件名）| size（按文件大小）
  *   - scope: images（默认：仅图片）| all（全部文件）
  *   - dir: 可选，仅在指定目录下筛选（默认全部目录）
+ *   - includeUsers: true|false（默认 false，非必要不扫描用户目录）
  */
 import { readIndex } from '../../../utils/indexManager.js';
 
@@ -18,6 +20,7 @@ const corsHeaders = {
 const VALID_MODES = new Set(['smart', 'name', 'size']);
 const VALID_SCOPES = new Set(['images', 'all']);
 const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|avif|bmp|ico|tiff?|svg|heic|heif)$/i;
+const USER_DIR_PREFIXES = ['users/', 'user/'];
 
 export function normalizeDirectoryParam(rawDir) {
     let dir = String(rawDir || '').trim();
@@ -26,6 +29,16 @@ export function normalizeDirectoryParam(rawDir) {
     if (dir.startsWith('/')) dir = dir.substring(1);
     if (dir && !dir.endsWith('/')) dir += '/';
     return dir;
+}
+
+export function isUserFolderPath(fileIdOrDir) {
+    const clean = String(fileIdOrDir || '')
+        .trim()
+        .replace(/\\/g, '/')
+        .replace(/^\/+/, '')
+        .toLowerCase();
+    if (!clean) return false;
+    return USER_DIR_PREFIXES.some((prefix) => clean.startsWith(prefix) || clean === prefix.slice(0, -1));
 }
 
 export function normalizeFileSizeBytes(meta) {
@@ -124,6 +137,7 @@ function serializeDuplicateFile(file) {
         listType: String(meta.ListType || 'None'),
         label: String(meta.Label || 'None'),
         timeStamp: Number.isFinite(rawTs) && rawTs > 0 ? rawTs : null,
+        isUserFolder: isUserFolderPath(directory) || isUserFolderPath(id),
         url: `/file/${encodeFileIdForUrl(id)}`,
     };
 }
@@ -131,12 +145,21 @@ function serializeDuplicateFile(file) {
 export function groupDuplicateFiles(files, options = {}) {
     const mode = VALID_MODES.has(options.mode) ? options.mode : 'smart';
     const scope = VALID_SCOPES.has(options.scope) ? options.scope : 'images';
+    const includeUsers = options.includeUsers === true;
     const list = Array.isArray(files) ? files : [];
 
     let imageFiles = 0;
+    let excludedUserFiles = 0;
     const candidates = [];
+
     for (const file of list) {
         if (!file || !file.id) continue;
+        const dir = file?.metadata?.Directory || '';
+        const inUserDir = isUserFolderPath(dir) || isUserFolderPath(file.id);
+        if (inUserDir && !includeUsers) {
+            excludedUserFiles += 1;
+            continue;
+        }
         const isImg = isImageRecord(file);
         if (isImg) imageFiles += 1;
         if (scope === 'images' && !isImg) continue;
@@ -195,6 +218,9 @@ export function groupDuplicateFiles(files, options = {}) {
 
     return {
         totalFiles: list.length,
+        scannedFiles: list.length - excludedUserFiles,
+        excludedUserFiles,
+        includeUsers,
         imageFiles,
         duplicateGroupCount: groups.length,
         duplicateFileCount,
@@ -225,6 +251,9 @@ export async function onRequest(context) {
     const mode = VALID_MODES.has(rawMode) ? rawMode : 'smart';
     const scope = VALID_SCOPES.has(rawScope) ? rawScope : 'images';
     const dir = normalizeDirectoryParam(url.searchParams.get('dir'));
+    const rawIncludeUsers = url.searchParams.get('includeUsers');
+    // 只有显式传 includeUsers=true 或 dir 自身指向 users/user 目录时才纳入用户目录
+    const includeUsers = rawIncludeUsers === 'true' || (rawIncludeUsers !== 'false' && isUserFolderPath(dir));
 
     try {
         const result = await readIndex(context, {
@@ -243,7 +272,7 @@ export async function onRequest(context) {
             });
         }
 
-        const report = groupDuplicateFiles(result.files, { mode, scope });
+        const report = groupDuplicateFiles(result.files, { mode, scope, includeUsers });
         return new Response(JSON.stringify({
             ...report,
             directory: dir,

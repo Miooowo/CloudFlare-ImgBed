@@ -40,7 +40,7 @@ export async function onRequest(context) {
         const missing = results.filter((item) => item.success && !item.existed).map((item) => item.fileId);
         const failed = results.filter((item) => !item.success).map(({ fileId, error }) => ({ fileId, error }));
         if (deleted.length > 0) {
-            context.waitUntil(batchRemoveFilesFromIndex(context, deleted));
+            await batchRemoveFilesFromIndex(context, deleted);
         }
         return jsonResponse({ success: failed.length === 0, deleted, missing, failed, details: results });
     } catch (error) {
