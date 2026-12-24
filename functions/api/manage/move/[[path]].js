@@ -10,6 +10,7 @@ import {
     resolveWebDAVCredentials,
 } from "../../../utils/metadata/channelCredentials.js";
 import { cleanPersistedMetadata } from "../../../utils/metadata/metadataSecurity.js";
+import { isMissingRecord } from '../../../utils/fileExpiryHelpers.js';
 
 export async function onRequest(context) {
     const { request, env, params, waitUntil } = context;
@@ -108,6 +109,11 @@ export async function onRequest(context) {
         const newFileId = dist === '' ? fileKey : `${dist}/${fileKey}`;
         const cdnUrl = `https://${url.hostname}/file/${fileId}`;
 
+        const conflict = await findMoveConflict(getDatabase(env), fileId, newFileId);
+        if (conflict) {
+            return new Response(JSON.stringify({ success: false, error: conflict }), { status: 409 });
+        }
+
         const success = await moveFile(env, fileId, newFileId, cdnUrl, url);
         if (!success) {
             throw new Error('Move file failed');
@@ -129,10 +135,26 @@ export async function onRequest(context) {
     }
 }
 
+// 移动是「写新位置、删旧位置」：目标与来源相同会删掉文件本身，目标已存在会覆盖别的文件
+async function findMoveConflict(db, fileId, newFileId) {
+    if (newFileId === fileId) {
+        return '目标位置与当前位置相同';
+    }
+    if (!isMissingRecord(await db.getWithMetadata(newFileId))) {
+        return '目标位置已存在同名文件';
+    }
+    return '';
+}
+
 // 移动单个文件的核心函数
 async function moveFile(env, fileId, newFileId, cdnUrl, url) {
     try {
         const db = getDatabase(env);
+
+        const conflict = await findMoveConflict(db, fileId, newFileId);
+        if (conflict) {
+            throw new Error(conflict);
+        }
 
         // 读取图片信息
         const img = await db.getWithMetadata(fileId);

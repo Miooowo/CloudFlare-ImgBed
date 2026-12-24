@@ -499,6 +499,24 @@ export function isPathInsideDir(targetPath, dirPrefix) {
 }
 
 /**
+ * 专属目录内是否还有文件。删除账号保留文件，同名账号不能因此接管它们
+ * @param {any} db
+ * @param {string} dir
+ * @returns {Promise<boolean>}
+ */
+export async function hasFilesInDir(db, dir) {
+    const prefix = `${dir}/`;
+    let cursor;
+    do {
+        const page = await db.list({ prefix, limit: 100, cursor });
+        // D1 的前缀匹配会把 `_` 当通配符，这里按原样再比一次
+        if ((page?.keys || []).some(key => key.name.startsWith(prefix))) return true;
+        cursor = page?.list_complete ? undefined : page?.cursor;
+    } while (cursor);
+    return false;
+}
+
+/**
  * 读取用户注册表（KV 与 D1 通用，单次读取）
  * @param {any} db
  * @returns {Promise<UserRegistry>}

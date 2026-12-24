@@ -359,6 +359,20 @@ async function handleMove(request, env, context) {
 
         let lookupDest = cleanDest.endsWith('/') ? cleanDest.slice(0, -1) : cleanDest;
 
+        // 覆盖时会先删除目标：目标等于来源或与来源互相包含时，删掉的就是来源本身
+        if (lookupSource === lookupDest
+            || lookupSource.startsWith(`${lookupDest}/`)
+            || lookupDest.startsWith(`${lookupSource}/`)) {
+            return new Response('Source and destination must not overlap', { status: 403 });
+        }
+        // 来源不存在时不能先删目标
+        if (!isFolder) {
+            const sourceFile = await db.getWithMetadata(lookupSource);
+            if (!sourceFile || sourceFile.value === null) {
+                return new Response('Not Found', { status: 404 });
+            }
+        }
+
         // 处理覆盖逻辑：如果目标存在且允许覆盖，先将其删除
         let destExisted = false;
         const existingFile = await db.getWithMetadata(lookupDest);

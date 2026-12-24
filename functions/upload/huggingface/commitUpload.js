@@ -102,6 +102,27 @@ export async function onRequestPost(context) {
             });
         }
 
+        // filePath 决定删除记录时删哪个远端文件，必须是 getUploadUrl 为该 fullId 生成的格式
+        const nameStart = fullId.lastIndexOf('/') + 1;
+        const directory = fullId.slice(0, nameStart);
+        const suffix = `_${fullId.slice(nameStart)}`;
+        const uniquePart = String(filePath).slice(directory.length, -suffix.length);
+        if (!String(filePath).startsWith(directory) || !String(filePath).endsWith(suffix)
+            || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(uniquePart)) {
+            return createResponse(JSON.stringify({ error: 'Invalid filePath for this fullId' }), {
+                status: 400,
+                headers: { 'Content-Type': 'application/json' }
+            });
+        }
+
+        // 不允许覆盖已有记录
+        if ((await getDatabase(env).get(fullId)) !== null) {
+            return createResponse(JSON.stringify({ error: 'A file with this ID already exists' }), {
+                status: 409,
+                headers: { 'Content-Type': 'application/json' }
+            });
+        }
+
         const huggingfaceAPI = new HuggingFaceAPI(hfChannel.token, hfChannel.repo, hfChannel.isPrivate || false);
 
         // 提交 LFS 文件引用

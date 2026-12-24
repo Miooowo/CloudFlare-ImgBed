@@ -12,6 +12,7 @@ import {
     ensureUserInviteCode,
     findUserByInviteCode,
     findUserByOAuth,
+    hasFilesInDir,
     isPathInsideDir,
     normalizeUsername,
     readUserRegistry,
@@ -765,8 +766,18 @@ export async function handleOAuthCallback(context, provider) {
         }
     }
 
-    const username = buildOAuthUsernameCandidate(profile.username, registry.users, provider);
-    const homeDir = buildDefaultHomeDir(username);
+    // 跳过专属目录里仍有文件的用户名
+    const taken = { ...registry.users };
+    let username = buildOAuthUsernameCandidate(profile.username, taken, provider);
+    let homeDir = buildDefaultHomeDir(username);
+    while (await hasFilesInDir(db, homeDir)) {
+        if (taken[username]) {
+            return redirectOAuthError('/user-login', '无法分配可用的用户名，请联系管理员', secure);
+        }
+        taken[username] = /** @type {any} */ (true);
+        username = buildOAuthUsernameCandidate(profile.username, taken, provider);
+        homeDir = buildDefaultHomeDir(username);
+    }
     const conflict = Object.values(registry.users).find(item =>
         item?.homeDir && (isPathInsideDir(homeDir, item.homeDir) || isPathInsideDir(item.homeDir, homeDir))
     );

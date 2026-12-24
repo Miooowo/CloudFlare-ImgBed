@@ -25,11 +25,14 @@ npm run check               # lint + typecheck + test + test:registry + test:ser
 | [database.test.js](database.test.js) | `D1Database` adapter pagination over SQLite shim |
 | [dedupScan.test.js](dedupScan.test.js) | Read-only duplicate scan, stream limits, deadlines, corrupt/missing index handling |
 | [delete.test.js](delete.test.js) | Single/batch/folder deletion, KV expiry marker cleanup, partial failure preservation |
+| [dataSafety.test.js](dataSafety.test.js) | Move/WebDAV/HuggingFace overwrite guards, username reuse with leftover files, dedup delete refusing user files |
+| [dupFilter.test.js](dupFilter.test.js) | Duplicate grouping and selection; user folders always excluded |
 | [expiry.test.js](expiry.test.js) | Expiry config, caching/ETag, SQLite/KV cleanup, deferred retries, backups |
 | [fileTypes.test.js](fileTypes.test.js) | Shared MIME normalization, extension inference, random-image vs strict classification |
 | [githubSync.test.js](githubSync.test.js) | GitHub image repository sync diffing and metadata mapping |
 | [guardrails.test.js](guardrails.test.js) | Breaking-update manifest schema, edge imports, route exports, security contracts, test hygiene |
 | [imageProcessing.test.js](imageProcessing.test.js) | Image transform parameter validation, fallback, output headers |
+| [nsfwModerate.test.js](nsfwModerate.test.js) | Browser-side nsfwjs labelling and server moderation fallback |
 | [oauth.test.js](oauth.test.js) | Discord/Google/GitHub OAuth provider status, signed state verification, redirect URL safety, username normalization, identity redaction |
 | [read.test.js](read.test.js) | R2 GET/HEAD/Range, redirects, listing pagination/filters, random image compatibility |
 | [runtime.test.js](runtime.test.js) | Runtime markers and fixed project response headers |

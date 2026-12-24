@@ -49,7 +49,7 @@ function UnauthorizedException(reason) {
  */
 function extractRequiredPermission(pathname) {
   const path = pathname.toLowerCase().replace(/\/$/, '');
-  if (path === '/api/manage/delete' || path.startsWith('/api/manage/delete/')) {
+  if (path === '/api/manage/delete' || path.startsWith('/api/manage/delete/') || path === '/api/manage/dedup/delete') {
     return 'delete';
   }
   if (path === '/api/manage/list' || path.startsWith('/api/manage/list/') || path === '/api/manage/batch/list') {

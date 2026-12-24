@@ -11,6 +11,7 @@ import {
     buildDefaultHomeDir,
     ensureUserInviteCode,
     findUserByInviteCode,
+    hasFilesInDir,
     isPathInsideDir,
     readUserRegistry,
     toPublicUserInfo,
@@ -113,6 +114,9 @@ export async function onRequestPost(context) {
     );
     if (conflict) {
         return jsonResponse({ error: '专属目录冲突，请更换用户名' }, 409);
+    }
+    if (await hasFilesInDir(db, homeDir)) {
+        return jsonResponse({ error: '该用户名的专属目录仍有文件，请更换用户名' }, 409);
     }
 
     const rawInviteCode = typeof body?.inviteCode === 'string' ? body.inviteCode.trim() : '';

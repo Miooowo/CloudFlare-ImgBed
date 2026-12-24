@@ -38,6 +38,8 @@ import * as apiManageCusConfigBlockipList from '../../functions/api/manage/cusCo
 import * as apiManageCusConfigFiles from '../../functions/api/manage/cusConfig/files.js';
 import * as apiManageCusConfigList from '../../functions/api/manage/cusConfig/list.js';
 import * as apiManageCusConfigWhiteip from '../../functions/api/manage/cusConfig/whiteip.js';
+import * as apiManageDedupDelete from '../../functions/api/manage/dedup/delete.js';
+import * as apiManageDedupDuplicates from '../../functions/api/manage/dedup/duplicates.js';
 import * as apiManageDedupScan from '../../functions/api/manage/dedup/scan.js';
 import * as apiManageDeleteBatch from '../../functions/api/manage/delete/batch.js';
 import * as apiManageGithubSync from '../../functions/api/manage/github/sync.js';
@@ -121,6 +123,8 @@ const routes = [
     { path: '/api/manage/cusConfig/files', module: apiManageCusConfigFiles, middlewares: [mw_root, mw_api, mw_api_manage] },
     { path: '/api/manage/cusConfig/list', module: apiManageCusConfigList, middlewares: [mw_root, mw_api, mw_api_manage] },
     { path: '/api/manage/cusConfig/whiteip', module: apiManageCusConfigWhiteip, middlewares: [mw_root, mw_api, mw_api_manage] },
+    { path: '/api/manage/dedup/delete', module: apiManageDedupDelete, middlewares: [mw_root, mw_api, mw_api_manage] },
+    { path: '/api/manage/dedup/duplicates', module: apiManageDedupDuplicates, middlewares: [mw_root, mw_api, mw_api_manage] },
     { path: '/api/manage/dedup/scan', module: apiManageDedupScan, middlewares: [mw_root, mw_api, mw_api_manage] },
     { path: '/api/manage/delete/batch', module: apiManageDeleteBatch, middlewares: [mw_root, mw_api, mw_api_manage] },
     { path: '/api/manage/github/sync', module: apiManageGithubSync, middlewares: [mw_root, mw_api, mw_api_manage] },

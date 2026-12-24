@@ -10,6 +10,7 @@ describe('deployment runtime', () => {
             const userConfig = await loadFunction('functions/api/userConfig.js', {
                 fetchPageConfig: async () => ({ config: [{ id: 'serverRuntime', value: 'incorrect' }] }),
                 fetchUploadConfig: async () => ({}),
+                fetchSecurityConfig: async () => ({ upload: { moderate: { enabled: false } } }),
             });
             const context = {
                 env: { SERVER_RUNTIME: 'node', img_d1: {} },

@@ -2,7 +2,7 @@
  * 用户端页面配置 API
  * 负责读取页面配置并转换为前端可直接使用的用户配置对象
  */
-import { fetchPageConfig, fetchUploadConfig } from "../utils/sysConfig.js";
+import { fetchPageConfig, fetchUploadConfig, fetchSecurityConfig } from "../utils/sysConfig.js";
 
 export async function onRequest(context) {
     const { env } = context;
@@ -42,6 +42,17 @@ export async function onRequest(context) {
             options: fileExpiry.allowCustom ? fileExpiry.options : [fileExpiry.defaultExpire],
         }
         : { enabled: false };
+
+    // 图像审查：仅下发非敏感开关与渠道信息，供前端决定是否启用浏览器端 nsfwjs 检测
+    const securityConfig = await fetchSecurityConfig(env);
+    const uploadModerate = securityConfig.upload?.moderate;
+    const moderateEnabled = Boolean(uploadModerate?.enabled);
+    const moderateChannel = uploadModerate?.channel || 'default';
+    userConfig.moderate = {
+        enabled: moderateEnabled,
+        channel: moderateChannel,
+        clientSide: Boolean(moderateEnabled && moderateChannel === 'nsfwjs' && !String(uploadModerate?.nsfwApiPath || '').trim()),
+    };
 
     // 检查 USER_CONFIG 是否为空或未定义
     if (!userConfig) {

@@ -3,7 +3,7 @@ import { userAuthCheck, UnauthorizedResponse } from "../utils/auth/userAuth";
 import { fetchUploadConfig, fetchSecurityConfig, fetchPageConfig } from "../utils/sysConfig";
 import {
     createResponse, createUploadResponse, checkUploadFormat, getUploadIp, getIPAddress, resolveFileExt,
-    moderateContent, purgeCDNCache, isBlockedUploadIp, buildUniqueFileId, endUpload, getImageDimensions,
+    moderateContent, normalizeClientModerateLabel, purgeCDNCache, isBlockedUploadIp, buildUniqueFileId, endUpload, getImageDimensions,
     sanitizeUploadFolder
 } from "./uploadTools";
 import { getFileTypeCategory, normalizeMimeType, resolveFileType } from "../utils/mimeTypes.js";
@@ -113,6 +113,11 @@ async function processFileUpload(context, formdata = null) {
 
     // 将 formdata 存储在 context 中
     context.formdata = formdata;
+
+    // 浏览器端 nsfwjs 审查标签（可选，仅接受 everyone / teen / adult）
+    context.clientModerateLabel = normalizeClientModerateLabel(
+        formdata.get('nsfwLabel') || url.searchParams.get('nsfwLabel')
+    );
 
     // 获得上传渠道类型
     const urlParamUploadChannel = url.searchParams.get('uploadChannel');
@@ -396,7 +401,7 @@ async function uploadFileToCloudflareR2(context, fullId, metadata, returnLink) {
     // 图像审查，采用R2的publicUrl
     const R2PublicUrl = r2Channel.publicUrl;
     let moderateUrl = `${R2PublicUrl}/${fullId}`;
-    metadata.Label = await moderateContent(env, moderateUrl);
+    metadata.Label = await moderateContent(env, moderateUrl, context.clientModerateLabel);
 
     // 写入数据库
     try {
@@ -482,7 +487,7 @@ async function uploadFileToS3(context, fullId, metadata, returnLink) {
 
             const moderateUrl = `https://${url.hostname}/file/${fullId}`;
             await purgeCDNCache(env, moderateUrl, url);
-            metadata.Label = await moderateContent(env, moderateUrl);
+            metadata.Label = await moderateContent(env, moderateUrl, context.clientModerateLabel);
         }
 
         // 写入数据库
@@ -594,7 +599,7 @@ async function uploadFileToTelegram(context, fullId, metadata, fileExt, fileName
         // 图像审查（使用代理域名或官方域名）
         const moderateDomain = tgProxyUrl ? `https://${tgProxyUrl}` : 'https://api.telegram.org';
         const moderateUrl = `${moderateDomain}/file/bot${tgBotToken}/${filePath}`;
-        metadata.Label = await moderateContent(env, moderateUrl);
+        metadata.Label = await moderateContent(env, moderateUrl, context.clientModerateLabel);
 
         // 更新metadata，写入KV数据库
         try {
@@ -715,7 +720,7 @@ async function uploadFileToDiscord(context, fullId, metadata, returnLink) {
         if (discordChannel.proxyUrl) {
             moderateUrl = fileInfo.url.replace('https://cdn.discordapp.com', `https://${discordChannel.proxyUrl}`);
         }
-        metadata.Label = await moderateContent(env, moderateUrl);
+        metadata.Label = await moderateContent(env, moderateUrl, context.clientModerateLabel);
 
         // 写入 KV 数据库
         try {
@@ -816,7 +821,7 @@ async function uploadFileToHuggingFace(context, fullId, metadata, returnLink) {
         if (uploadModerate && uploadModerate.enabled) {
             if (!hfChannel.isPrivate) {
                 // 公开仓库：直接通过公开URL访问进行审查，只写入1次KV
-                metadata.Label = await moderateContent(env, result.fileUrl);
+                metadata.Label = await moderateContent(env, result.fileUrl, context.clientModerateLabel);
             } else {
                 // 私有仓库：先写入KV，再通过自己的域名访问进行审查
                 try {
@@ -827,7 +832,7 @@ async function uploadFileToHuggingFace(context, fullId, metadata, returnLink) {
                 
                 const moderateUrl = `https://${context.url.hostname}/file/${fullId}`;
                 await purgeCDNCache(env, moderateUrl, context.url);
-                metadata.Label = await moderateContent(env, moderateUrl);
+                metadata.Label = await moderateContent(env, moderateUrl, context.clientModerateLabel);
             }
         }
 
@@ -895,7 +900,7 @@ async function uploadFileToWebDAV(context, fullId, metadata, returnLink) {
         const uploadModerate = securityConfig.upload?.moderate;
         if (uploadModerate && uploadModerate.enabled) {
             if (webdavPublicUrl) {
-                metadata.Label = await moderateContent(env, webdavPublicUrl);
+                metadata.Label = await moderateContent(env, webdavPublicUrl, context.clientModerateLabel);
             } else {
                 try {
                     await db.put(fullId, "", { metadata });
@@ -905,7 +910,7 @@ async function uploadFileToWebDAV(context, fullId, metadata, returnLink) {
 
                 const moderateUrl = `https://${url.hostname}/file/${fullId}`;
                 await purgeCDNCache(env, moderateUrl, url);
-                metadata.Label = await moderateContent(env, moderateUrl);
+                metadata.Label = await moderateContent(env, moderateUrl, context.clientModerateLabel);
             }
         }
 

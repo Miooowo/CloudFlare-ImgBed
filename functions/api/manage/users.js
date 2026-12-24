@@ -12,6 +12,7 @@ import {
     buildDefaultHomeDir,
     ensureUserInviteCode,
     generateInviteCode,
+    hasFilesInDir,
     isPasswordReused,
     isPathInsideDir,
     normalizeRegistrySettings,
@@ -121,6 +122,9 @@ export async function onRequest(context) {
         );
         if (conflict) {
             return jsonResponse({ error: 'Exclusive folder conflicts with an existing user' }, 409);
+        }
+        if (await hasFilesInDir(db, homeDir)) {
+            return jsonResponse({ error: '该用户名的专属目录仍有文件，请更换用户名' }, 409);
         }
 
         const now = Date.now();
