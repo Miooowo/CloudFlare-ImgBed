@@ -28,6 +28,8 @@ on:
 #   WORKER_NAME           - Worker 名称（默认 cloudflare-imgbed，手动触发时可在界面覆盖）
 #   WORKER_VARS           - JSON 格式的业务环境变量，支持 value 和可选 type（text/secret，默认 text）。
 #                           非必要不建议配置，业务设置请在管理面板中配置。
+#   TEST_KV_NAMESPACE_ID / TEST_R2_BUCKET_NAME / TEST_WORKER_VARS
+#                         - 名称以 imgbed-user-test 开头的测试 Worker 专用，缺一不可
 #   WRANGLER_CONFIG      - JSON 格式的额外 Wrangler 配置，如 workers_dev、observability
 #   EXPIRY_CLEANUP_CRON   - 文件有效期清理的 Cron 表达式（如 */30 * * * *），启用文件有效期时配置；
 #                           免费计划每个账号最多 5 个 Cron Trigger
@@ -79,7 +81,28 @@ jobs:
           WRANGLER_CONFIG: ${{ secrets.WRANGLER_CONFIG }}
           EXPIRY_CLEANUP_CRON: ${{ secrets.EXPIRY_CLEANUP_CRON }}
           GITHUB_WEBHOOK_SECRET: ${{ secrets.IMG_GITHUB_WEBHOOK_SECRET }}
-        run: node deploy/worker/generate-toml.js
+          TEST_KV_NAMESPACE_ID: ${{ secrets.TEST_KV_NAMESPACE_ID }}
+          TEST_R2_BUCKET_NAME: ${{ secrets.TEST_R2_BUCKET_NAME }}
+          TEST_WORKER_VARS: ${{ secrets.TEST_WORKER_VARS }}
+        run: |
+          # 测试 Worker 只用自己的数据和变量，缺任何一项就停止，绝不回退到正式配置
+          case "$WORKER_NAME" in
+            imgbed-user-test*)
+              if [ -z "$TEST_KV_NAMESPACE_ID" ] || [ -z "$TEST_R2_BUCKET_NAME" ] || [ -z "$TEST_WORKER_VARS" ]; then
+                echo "::error::Test deploy needs TEST_KV_NAMESPACE_ID, TEST_R2_BUCKET_NAME and TEST_WORKER_VARS"
+                exit 1
+              fi
+              if [ "$TEST_KV_NAMESPACE_ID" = "$KV_NAMESPACE_ID" ] || [ "$TEST_R2_BUCKET_NAME" = "$R2_BUCKET_NAME" ]; then
+                echo "::error::Test KV / R2 must differ from production"
+                exit 1
+              fi
+              # 空数据库且没有管理员账号时后台对任何人开放
+              node -e 'let v; try { v = JSON.parse(process.env.TEST_WORKER_VARS) } catch { v = null } const has = k => String(v?.[k]?.value ?? v?.[k] ?? "").trim(); if (!has("BASIC_USER") || !has("BASIC_PASS")) { console.log("::error::TEST_WORKER_VARS must be a JSON object with BASIC_USER and BASIC_PASS"); process.exit(1) }'
+              export KV_NAMESPACE_ID="$TEST_KV_NAMESPACE_ID" R2_BUCKET_NAME="$TEST_R2_BUCKET_NAME" WORKER_VARS="$TEST_WORKER_VARS"
+              export D1_DATABASE_ID= WRANGLER_CONFIG= GITHUB_WEBHOOK_SECRET= EXPIRY_CLEANUP_CRON=
+              ;;
+          esac
+          node deploy/worker/generate-toml.js
 
       - name: Deploy to Cloudflare Workers
         if: steps.check.outputs.skip != 'true'
